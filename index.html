@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Side A</title>
+<meta name="description" content="Side A: a fixed shuffle for each Spotify playlist that resumes at your next unheard song.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Side A">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#1b1226">
+<link id="ico" rel="apple-touch-icon">
+<link id="fav" rel="icon">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#1b1226;--panel:#261a35;--line:#3a2b4d;--ink:#f6f0fb;--mute:#b9abc9;--acc:#ff6b4a;--ok:#7be0a8}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,-apple-system,sans-serif;overflow-x:clip}
+body{padding:env(safe-area-inset-top) env(safe-area-inset-right) calc(env(safe-area-inset-bottom) + 84px) env(safe-area-inset-left)}
+a{color:var(--acc)}
+button,input{font:inherit}
+button{cursor:pointer;border:0;border-radius:999px;min-height:44px;padding:0 18px;background:var(--panel);color:var(--ink);font-weight:600}
+button.pri{background:var(--acc);color:#1b0d08}
+button.ghost{background:transparent;border:1px solid var(--line)}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+input{width:100%;min-height:48px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:#120b1a;color:var(--ink);font-size:16px}
+h1,h2,h3{line-height:1.1;margin:0 0 8px}
+.wrap{max-width:720px;margin:0 auto;padding:16px}
+.muted{color:var(--mute)}
+.small{font-size:14px}
+.card{background:var(--panel);border-radius:18px;padding:18px;margin:14px 0}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+code{background:#120b1a;padding:2px 6px;border-radius:6px;overflow-wrap:anywhere;font-size:14px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{display:flex;align-items:center;gap:12px;padding:18px 16px 6px;max-width:720px;margin:0 auto}
+header canvas,header img{width:44px;height:44px;border-radius:12px}
+header h1{font-size:32px;font-weight:800;margin:0}
+header p{margin:0;color:var(--mute);font-size:14px}
+nav{position:fixed;left:0;right:0;bottom:0;background:#140d1d;border-top:1px solid var(--line);display:flex;justify-content:center;padding:6px 6px calc(6px + env(safe-area-inset-bottom));z-index:5}
+nav button{flex:1;max-width:180px;background:transparent;border-radius:12px;font-size:14px;color:var(--mute);padding:0 6px}
+nav button[aria-current=page]{color:var(--ink);background:var(--panel)}
+</style>
+<header>
+  <img id="logo" alt="">
+  <div><h1>Side A</h1><p>One spin at a time</p></div>
+</header>
+
+<style>
+.pl{display:flex;gap:12px;align-items:center;width:100%;text-align:left;background:transparent;border-radius:14px;padding:8px;min-height:72px}
+.pl:hover{background:var(--panel)}
+.pl img,.pl .ph{width:56px;height:56px;border-radius:10px;flex:none;object-fit:cover;background:var(--line)}
+.pl b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar{height:6px;border-radius:6px;background:var(--line);overflow:hidden;margin-top:6px}
+.bar i{display:block;height:100%;background:var(--acc)}
+.next{background:var(--acc);color:#1b0d08;border-radius:22px;padding:22px;margin:14px 0}
+.next .k{font-size:14px;font-weight:600;opacity:.75}
+.next h2{font-size:clamp(28px,7vw,44px);font-weight:800;margin:6px 0 4px;overflow-wrap:anywhere}
+.next p{margin:0 0 16px;font-weight:600}
+.next button{background:#1b0d08;color:#fff}
+.next button.ghost{background:transparent;border:2px solid #1b0d08;color:#1b0d08}
+.next a.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:999px;border:2px solid #1b0d08;color:#1b0d08;font-weight:600;text-decoration:none}
+ol.up{list-style:none;padding:0;margin:0}
+ol.up li{display:flex;gap:12px;align-items:center;padding:10px 4px;border-bottom:1px solid var(--line)}
+ol.up li .n{width:2.2em;color:var(--mute);font-variant-numeric:tabular-nums;flex:none;text-align:right}
+ol.up li .t{flex:1}
+ol.up li .t b{display:block}
+ol.up li button{min-height:36px;padding:0 12px;font-size:14px}
+details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
+#toast{position:fixed;left:50%;bottom:calc(80px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:14px;max-width:min(92vw,520px);font-weight:600;z-index:9;display:none}
+#dlg{position:fixed;inset:0;background:rgba(10,5,15,.7);display:none;align-items:center;justify-content:center;padding:20px;z-index:10}
+#dlg .card{max-width:420px;width:100%}
+.steps{padding-left:22px}.steps li{margin:6px 0}
+</style>
+<main class="wrap" id="main"><p class="muted">Loading…</p></main>
+<nav id="nav" hidden>
+  <button data-v="library">Shuffle library</button>
+  <button data-v="discovery">Discovery</button>
+  <button data-v="duplicates">Duplicates</button>
+  <button data-v="help">Help &amp; home screen</button>
+</nav>
+<div id="toast" role="status"></div>
+<div id="dlg" role="dialog" aria-modal="true"><div class="card"><h3 id="dlgT"></h3><p id="dlgB" class="muted"></p><div class="row"><button class="ghost" id="dlgNo">Cancel</button><button class="pri" id="dlgOk">OK</button></div></div></div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const LS={
+  get(k,d){try{const v=localStorage.getItem('sideA.'+k);return v?JSON.parse(v):d}catch{return d}},
+  set(k,v){try{localStorage.setItem('sideA.'+k,JSON.stringify(v))}catch{toast('Storage is full or blocked, so progress may not save.')}},
+  del(k){try{localStorage.removeItem('sideA.'+k)}catch{}}
+};
+const REDIRECT=location.origin+location.pathname;
+const SCOPES='playlist-read-private playlist-read-collaborative user-read-playback-state user-modify-playback-state user-read-recently-played';
+let cfg=LS.get('cfg',{});
+let tok=LS.get('tok',null);
+let playlists=LS.get('lists',[]);
+let me=LS.get('me',null);
+let view='library',openId=null,busy=false;
+
+/* ---------- small UI helpers ---------- */
+let toastT;
+function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toastT);toastT=setTimeout(()=>t.style.display='none',4500)}
+function ask(title,body,ok,fn){$('#dlgT').textContent=title;$('#dlgB').textContent=body;$('#dlgOk').textContent=ok;$('#dlg').style.display='flex';$('#dlgOk').onclick=()=>{$('#dlg').style.display='none';fn()};$('#dlgNo').onclick=()=>$('#dlg').style.display='none';$('#dlgOk').focus()}
+async function copy(text){try{await navigator.clipboard.writeText(text);toast('Copied')}catch{toast('Copy failed. Press and hold the address to copy it.')}}
+const rnd=n=>{const a=new Uint32Array(1);crypto.getRandomValues(a);return a[0]%n};
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=rnd(i+1);[a[i],a[j]]=[a[j],a[i]]}return a}
+const trackLink=u=>'https://open.spotify.com/track/'+u.split(':')[2];
+const norm=s=>String(s||'').toLowerCase().replace(/\s*[-–(\[].*(remaster|version|live|edit|mix|mono|stereo|acoustic).*$/,'').replace(/[^a-z0-9]+/g,' ').trim();
+
+function drawIcon(){
+  const c=document.createElement('canvas');c.width=c.height=180;const x=c.getContext('2d');
+  x.fillStyle='#1b1226';x.fillRect(0,0,180,180);
+  x.fillStyle='#0b0710';x.beginPath();x.arc(90,90,74,0,7);x.fill();
+  x.strokeStyle='rgba(255,255,255,.09)';x.lineWidth=1.5;for(let r=32;r<72;r+=6){x.beginPath();x.arc(90,90,r,0,7);x.stroke()}
+  x.fillStyle='#ff6b4a';x.beginPath();x.arc(90,90,27,0,7);x.fill();
+  x.fillStyle='#1b1226';x.font='800 22px Archivo, sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText('A',90,91);
+  const u=c.toDataURL('image/png');$('#ico').href=u;$('#fav').href=u;$('#logo').src=u;
+}
+
+/* ---------- Spotify auth (PKCE) ---------- */
+const b64u=buf=>btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+async function login(){
+  const v=b64u(crypto.getRandomValues(new Uint8Array(48)));
+  const ch=b64u(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)));
+  const state=b64u(crypto.getRandomValues(new Uint8Array(12)));
+  LS.set('pkce',{v,state});
+  const p=new URLSearchParams({response_type:'code',client_id:cfg.clientId,scope:SCOPES,code_challenge_method:'S256',code_challenge:ch,redirect_uri:REDIRECT,state});
+  location.href='https://accounts.spotify.com/authorize?'+p;
+}
+async function tokenReq(body){
+  try{
+    const res=await fetch('https://accounts.spotify.com/api/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(body)});
+    const j=await res.json();
+    if(!res.ok)return null;
+    tok={a:j.access_token,r:j.refresh_token||tok?.r,exp:Date.now()+(j.expires_in-60)*1000};
+    LS.set('tok',tok);return tok;
+  }catch{return null}
+}
+async function handleCallback(){
+  const q=new URLSearchParams(location.search);
+  if(!q.has('code')&&!q.has('error'))return;
+  history.replaceState(null,'',REDIRECT);
+  if(q.get('error')){toast('Spotify sign-in did not finish: '+q.get('error'));return}
+  const pk=LS.get('pkce',null);
+  if(!pk||pk.state!==q.get('state')){toast('Sign-in check failed. Please try again.');return}
+  const r=await tokenReq({grant_type:'authorization_code',code:q.get('code'),redirect_uri:REDIRECT,client_id:cfg.clientId,code_verifier:pk.v});
+  LS.del('pkce');
+  if(!r)toast('Could not finish sign-in. Check the Client ID and the redirect URI in your Spotify app.');
+}
+function signOut(expired){tok=null;LS.del('tok');me=null;LS.del('me');if(expired)toast('Your Spotify sign-in expired. Connect again to keep going.');render()}
+async function access(){
+  if(!tok)throw Object.assign(new Error('Not signed in'),{status:401});
+  if(Date.now()<tok.exp)return tok.a;
+  const t=await tokenReq({grant_type:'refresh_token',refresh_token:tok.r,client_id:cfg.clientId});
+  if(!t){signOut(true);throw Object.assign(new Error('Signed out'),{status:401})}
+  return t.a;
+}
+async function api(path,opt={},retry=1){
+  const url=path.startsWith('http')?path:'https://api.spotify.com/v1'+path;
+  const res=await fetch(url,{...opt,headers:{Authorization:'Bearer '+await access(),...(opt.body?{'Content-Type':'application/json'}:{})}});
+  if(res.status===401&&retry){tok.exp=0;return api(path,opt,retry-1)}
+  if(res.status===429&&retry){const s=+res.headers.get('Retry-After')||5;if(s<=30){await sleep(s*1000);return api(path,opt,retry-1)}}
+  if(res.status===204||res.status===202)return null;
+  let j=null;try{j=await res.json()}catch{}
+  if(!res.ok){const e=new Error(j?.error?.message||('Spotify error '+res.status));e.status=res.status;e.reason=j?.error?.reason;throw e}
+  return j;
+}
+
+/* ---------- data ---------- */
+async function loadMe(){try{const j=await api('/me');me={name:j.display_name||j.id};LS.set('me',me)}catch{}}
+async function loadLists(){
+  let url='/me/playlists?limit=50',out=[];
+  while(url){
+    const j=await api(url);
+    for(const p of j.items||[]){
+      if(!p)continue;
+      const imgs=p.images||[];
+      out.push({id:p.id,name:p.name,img:imgs.length?imgs[imgs.length>1?1:0].url:'',n:p.items?.total??p.tracks?.total??0,snap:p.snapshot_id,owner:p.owner?.display_name||''});
+    }
+    url=j.next;
+  }
+  playlists=out;LS.set('lists',out);
+}
+const getPl=id=>LS.get('pl.'+id,null);
+const savePl=(id,st)=>LS.set('pl.'+id,st);
+
+async function syncPl(id,force,onCount){
+  const p=playlists.find(x=>x.id===id);
+  let st=getPl(id);
+  if(st&&!force&&p&&st.snap===p.snap)return st;
+  let url=`/playlists/${id}/items?limit=100&additional_types=track`,raw=[];
+  while(url){
+    const j=await api(url);
+    for(const e of j.items||[]){
+      const t=e.item||e.track;
+      if(!t||!t.uri||!t.uri.startsWith('spotify:track:'))continue;
+      raw.push({u:t.uri,n:t.name,a:(t.artists||[]).map(x=>x.name).join(', '),d:e.added_at||'',ms:t.duration_ms||0});
+    }
+    url=j.next;onCount&&onCount(raw.length);
+  }
+  st=st||{order:[],heard:{},round:1};
+  const meta={};for(const r of raw)meta[r.u]=[r.n,r.a,r.d,r.ms];
+  const have=new Set(Object.keys(meta));
+  let order=st.order.filter(u=>have.has(u));
+  for(const u in st.heard)if(!have.has(u))delete st.heard[u];
+  if(!order.length&&!Object.keys(st.heard).length){order=shuffle([...have])}
+  else{
+    const inOrder=new Set(order);
+    for(const u of shuffle([...have].filter(u=>!inOrder.has(u)))){
+      const first=order.findIndex(x=>!st.heard[x]);
+      const lo=first<0?order.length:first;
+      order.splice(lo+rnd(order.length-lo+1),0,u);
+    }
+  }
+  const byUri={},byName={};
+  for(const r of raw){byUri[r.u]=(byUri[r.u]||0)+1;const k=norm(r.n)+'|'+norm(r.a.split(',')[0]);(byName[k]=byName[k]||new Set()).add(r.u)}
+  const dups=[];
+  for(const u in byUri)if(byUri[u]>1)dups.push({kind:'same',us:[u],c:byUri[u]});
+  for(const k in byName)if(byName[k].size>1)dups.push({kind:'version',us:[...byName[k]]});
+  Object.assign(st,{order,meta,snap:p?.snap,dups,synced:Date.now()});
+  savePl(id,st);return st;
+}
+const unheard=st=>st.order.filter(u=>!st.heard[u]);
+
+/* ---------- listening ---------- */
+async function play(id){
+  const st=getPl(id);const up=unheard(st).slice(0,100);
+  if(!up.length)return;
+  try{
+    const d=await api('/me/player/devices');
+    const devs=d?.devices||[];
+    if(!devs.length){toast('Open Spotify on your phone first, then tap Play again.');return}
+    const act=devs.find(x=>x.is_active)||devs[0];
+    const q='?device_id='+encodeURIComponent(act.id);
+    await api('/me/player/play'+q,{method:'PUT',body:JSON.stringify({uris:up})});
+    try{await api('/me/player/shuffle'+q+'&state=false',{method:'PUT'})}catch{}
+    LS.set('active',{id,at:Date.now()-5000});
+    toast('Playing on '+act.name+'. Songs get marked heard as you listen.');
+  }catch(e){
+    if(e.status===403)toast('Spotify only lets apps start playback for Premium accounts. Use "Open in Spotify" instead.');
+    else if(e.status===404)toast('No active Spotify device. Open Spotify, play anything for a second, then try again.');
+    else toast(e.message);
+  }
+}
+async function catchUp(){
+  if(!tok)return;
+  const last=LS.get('lastCheck',Date.now()-3600e3);
+  let j;try{j=await api('/me/player/recently-played?limit=50&after='+last)}catch{return}
+  const items=(j?.items||[]).slice().reverse();
+  if(!items.length)return;
+  const act=LS.get('active',null);
+  let maxT=last,changed=false;
+  for(const it of items){
+    const t=Date.parse(it.played_at);maxT=Math.max(maxT,t);
+    const u=it.track?.uri;if(!u)continue;
+    const ctx=it.context?.uri||'';
+    let pid=null;
+    if(ctx.startsWith('spotify:playlist:'))pid=ctx.split(':')[2];
+    else if(!ctx&&act&&t>=act.at)pid=act.id;
+    if(!pid)continue;
+    const st=getPl(pid);
+    if(!st||!st.meta?.[u]||st.heard[u])continue;
+    st.heard[u]=t;savePl(pid,st);changed=true;
+  }
+  LS.set('lastCheck',maxT+1);
+  if(changed&&!busy)render();
+}
+function markHeard(id,u,on){const st=getPl(id);if(on)st.heard[u]=Date.now();else delete st.heard[u];savePl(id,st);render()}
+function startFresh(id){const st=getPl(id);st.order=shuffle([...st.order]);st.heard={};st.round=(st.round||1)+1;savePl(id,st);render();toast('New shuffle ready.')}
+
+/* ---------- views ---------- */
+function setView(v){view=v;openId=null;render();scrollTo(0,0)}
+function render(){
+  const m=$('#main'),nav=$('#nav');
+  if(!cfg.clientId||!tok){nav.hidden=true;m.innerHTML=setupHTML();bindSetup();return}
+  nav.hidden=false;
+  for(const b of nav.querySelectorAll('button')){if(b.dataset.v===view)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')}
+  if(view==='library'&&openId)return renderPlaylist(m);
+  ({library:renderLibrary,discovery:renderDiscovery,duplicates:renderDups,help:renderHelp})[view](m);
+}
+
+function setupHTML(){
+  const fileWarn=location.protocol==='file:'?`<div class="card"><b>This file is running from your device, not a website.</b><p class="muted small">Spotify only sends you back to an https web address. Host this file first (GitHub Pages works and is free), then open it from that address.</p></div>`:'';
+  if(!cfg.clientId)return `${fileWarn}
+  <h2 style="font-size:36px;font-weight:800">Your playlists, heard all the way through.</h2>
+  <p class="muted">Side A keeps a fixed shuffle for each playlist and always picks up at the next song you haven't heard. First, give it a Spotify key of your own. It takes about five minutes, once.</p>
+  <div class="card">
+    <ol class="steps">
+      <li>Go to <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">developer.spotify.com/dashboard</a> and sign in. The account needs Spotify Premium.</li>
+      <li>Tap <b>Create app</b>. Any name and description work.</li>
+      <li>Under <b>Redirect URIs</b>, add this exact address:<br><code id="ru">${esc(REDIRECT)}</code> <button class="ghost" id="cpy" style="min-height:36px;margin-top:6px">Copy</button></li>
+      <li>Tick <b>Web API</b>, agree to the terms and save.</li>
+      <li>Open the app's settings, copy the <b>Client ID</b> and paste it below.</li>
+    </ol>
+    <label for="cid" class="small muted">Client ID</label>
+    <input id="cid" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="32 letters and numbers">
+    <div class="row" style="margin-top:12px"><button class="pri" id="saveCid">Save and connect</button></div>
+  </div>`;
+  return `${fileWarn}
+  <h2 style="font-size:36px;font-weight:800">Connect Spotify</h2>
+  <p class="muted">Sign in once and Side A will load your playlists.</p>
+  <div class="row"><button class="pri" id="go">Connect Spotify</button><button class="ghost" id="chg">Change Client ID</button></div>
+  <p class="muted small">If sign-in fails, check that your Spotify app's redirect URI is exactly <code>${esc(REDIRECT)}</code></p>`;
+}
+function bindSetup(){
+  $('#cpy')&&($('#cpy').onclick=()=>copy(REDIRECT));
+  $('#saveCid')&&($('#saveCid').onclick=()=>{
+    const v=$('#cid').value.trim();
+    if(!/^[a-z0-9]{32}$/i.test(v)){toast('That does not look like a Client ID. It should be 32 letters and numbers.');return}
+    cfg.clientId=v;LS.set('cfg',cfg);login();
+  });
+  $('#go')&&($('#go').onclick=login);
+  $('#chg')&&($('#chg').onclick=()=>{cfg={};LS.set('cfg',cfg);render()});
+}
+
+async function renderLibrary(m){
+  const rows=playlists.map(p=>{
+    const st=getPl(p.id);
+    let sub=`${p.n} songs · not started`,pct=0;
+    if(st){const h=st.order.length-unheard(st).length;pct=st.order.length?h/st.order.length*100:0;sub=`${h} of ${st.order.length} heard · round ${st.round||1}`}
+    return `<button class="pl" data-id="${esc(p.id)}">${p.img?`<img src="${esc(p.img)}" alt="" loading="lazy">`:'<span class="ph"></span>'}<span style="flex:1"><b>${esc(p.name)}</b><span class="muted small">${esc(sub)}</span>${st?`<span class="bar"><i style="width:${pct}%"></i></span>`:''}</span></button>`;
+  }).join('');
+  m.innerHTML=`<div class="row" style="justify-content:space-between"><h2>Shuffle library</h2><button class="ghost" id="ref">Refresh</button></div>
+  <p class="muted small">Pick a playlist. Its shuffle order stays fixed until you start fresh.</p>
+  <div id="list">${rows||'<p class="muted">Loading your playlists…</p>'}</div>`;
+  m.querySelectorAll('.pl').forEach(b=>b.onclick=()=>{openId=b.dataset.id;render();scrollTo(0,0)});
+  $('#ref').onclick=async()=>{busy=true;$('#ref').textContent='Refreshing…';try{await loadLists()}catch(e){toast(e.message)}busy=false;render()};
+  if(!playlists.length&&!busy){busy=true;try{await loadLists()}catch(e){toast(e.message)}busy=false;if(playlists.length)render();else $('#list').innerHTML='<p class="muted">No playlists found on this account.</p>'}
+}
+
+async function renderPlaylist(m){
+  const p=playlists.find(x=>x.id===openId)||{name:'Playlist',id:openId};
+  let st=getPl(openId);
+  const stale=!st||st.snap!==p.snap;
+  if(stale){
+    m.innerHTML=`<button class="ghost" id="back">← Library</button><h2 style="margin-top:16px">${esc(p.name)}</h2><p class="muted" id="sm">Reading songs…</p>`;
+    $('#back').onclick=()=>setView('library');
+    busy=true;
+    try{st=await syncPl(openId,false,n=>{const s=$('#sm');if(s)s.textContent=`Reading songs… ${n}`})}catch(e){busy=false;$('#sm').textContent='Could not read this playlist: '+e.message+(e.status===403?' Spotify may only share playlists you own or collaborate on.':'');return}
+    busy=false;
+    if(openId!==p.id)return;
+  }
+  const up=unheard(st),total=st.order.length,heardN=total-up.length,pct=total?heardN/total*100:0;
+  const nx=up[0],mt=nx?st.meta[nx]:null;
+  const heardList=st.order.filter(u=>st.heard[u]).sort((a,b)=>st.heard[b]-st.heard[a]);
+  const li=(u,i,btn)=>{const t=st.meta[u]||['?',''];return `<li><span class="n">${i}</span><span class="t"><b>${esc(t[0])}</b><span class="muted small">${esc(t[1])}</span></span>${btn}</li>`};
+  m.innerHTML=`<button class="ghost" id="back">← Library</button>
+  <h2 style="margin-top:16px;font-size:30px">${esc(p.name)}</h2>
+  <p class="muted small" style="margin:0">${heardN} of ${total} heard · round ${st.round||1}</p>
+  <div class="bar"><i style="width:${pct}%"></i></div>
+  ${nx?`<section class="next">
+    <div class="k">Up next · song ${heardN+1} of ${total}</div>
+    <h2>${esc(mt[0])}</h2><p>${esc(mt[1])}</p>
+    <div class="row"><button id="play">Play in order</button><a class="btn" href="${trackLink(nx)}" target="_blank" rel="noopener">Open in Spotify</a><button class="ghost" id="mark">Mark heard</button></div>
+  </section>
+  <h3>Coming up</h3>
+  <ol class="up">${up.slice(1,21).map((u,i)=>li(u,heardN+i+2,`<button class="ghost" data-h="${esc(u)}">Heard</button>`)).join('')||'<li class="muted">That was the last one.</li>'}</ol>`
+  :`<section class="next"><div class="k">Round ${st.round||1} complete</div><h2>Every song, heard.</h2><p>Start a fresh shuffle to go again.</p><button id="fresh2">Start fresh</button></section>`}
+  ${heardList.length?`<details class="card"><summary>Heard this round (${heardList.length})</summary><ol class="up">${heardList.map((u,i)=>li(u,'✓',`<button class="ghost" data-u="${esc(u)}">Undo</button>`)).join('')}</ol></details>`:''}
+  <div class="row" style="margin-top:18px"><button class="ghost" id="sync">Check for new songs</button><button class="ghost" id="fresh">Start fresh</button></div>
+  <p class="muted small">Songs you finish in Spotify are marked heard automatically, whether you started them here or from this playlist in Spotify. New songs added to the playlist slot into the unheard part of the shuffle.</p>`;
+  $('#back').onclick=()=>setView('library');
+  $('#play')&&($('#play').onclick=()=>play(openId));
+  $('#mark')&&($('#mark').onclick=()=>markHeard(openId,nx,true));
+  const fr=()=>ask('Start fresh?','This makes a brand-new shuffle and clears what you have heard in this playlist.','Start fresh',()=>startFresh(openId));
+  $('#fresh').onclick=fr;$('#fresh2')&&($('#fresh2').onclick=()=>startFresh(openId));
+  $('#sync').onclick=async()=>{$('#sync').textContent='Checking…';busy=true;try{await loadLists();await syncPl(openId,true);toast('Up to date.')}catch(e){toast(e.message)}busy=false;render()};
+  m.querySelectorAll('[data-h]').forEach(b=>b.onclick=()=>markHeard(openId,b.dataset.h,true));
+  m.querySelectorAll('[data-u]').forEach(b=>b.onclick=()=>markHeard(openId,b.dataset.u,false));
+}
+
+function synced(){return playlists.map(p=>({p,st:getPl(p.id)})).filter(x=>x.st)}
+async function syncAll(btn){
+  busy=true;let i=0;
+  for(const p of playlists){i++;btn.textContent=`Reading ${i} of ${playlists.length}…`;try{await syncPl(p.id,false)}catch{}}
+  busy=false;render();
+}
+function renderDiscovery(m){
+  const cut=Date.now()-30*864e5,out=[];
+  for(const {p,st} of synced())for(const u of unheard(st)){const t=st.meta[u];const d=Date.parse(t[2]);if(d>=cut)out.push({u,t,d,p})}
+  out.sort((a,b)=>b.d-a.d);
+  const days=d=>{const n=Math.floor((Date.now()-d)/864e5);return n<1?'today':n===1?'yesterday':n+' days ago'};
+  const s=synced().length;
+  m.innerHTML=`<h2>Discovery</h2><p class="muted small">Songs added to your playlists in the last 30 days that you haven't heard yet.</p>
+  ${s<playlists.length?`<div class="card small"><span class="muted">${s} of ${playlists.length} playlists have been read. </span><button class="ghost" id="all" style="margin-top:8px">Read all playlists</button></div>`:''}
+  <ol class="up">${out.slice(0,100).map(x=>`<li><span class="t"><b>${esc(x.t[0])}</b><span class="muted small">${esc(x.t[1])} · ${esc(x.p.name)} · added ${days(x.d)}</span></span><a href="${trackLink(x.u)}" target="_blank" rel="noopener" class="small">Open</a></li>`).join('')||'<li class="muted">Nothing new and unheard right now.</li>'}</ol>`;
+  $('#all')&&($('#all').onclick=e=>syncAll(e.target));
+}
+function renderDups(m){
+  const groups=synced().filter(x=>x.st.dups?.length);
+  const s=synced().length;
+  m.innerHTML=`<h2>Duplicates</h2><p class="muted small">Songs that appear twice in a playlist, or the same song in more than one version.</p>
+  ${s<playlists.length?`<div class="card small"><span class="muted">${s} of ${playlists.length} playlists have been read. </span><button class="ghost" id="all" style="margin-top:8px">Read all playlists</button></div>`:''}
+  ${groups.map(({p,st})=>`<div class="card"><h3>${esc(p.name)}</h3><ol class="up">${st.dups.map(d=>{const t=st.meta[d.us[0]]||['?',''];return `<li><span class="t"><b>${esc(t[0])}</b><span class="muted small">${esc(t[1])} · ${d.kind==='same'?`in the playlist ${d.c} times`:`${d.us.length} versions: `+d.us.map(u=>`<a href="${trackLink(u)}" target="_blank" rel="noopener">${esc((st.meta[u]||['?'])[0])}</a>`).join(' · ')}</span></span></li>`}).join('')}</ol></div>`).join('')||'<p class="muted">No duplicates found in the playlists read so far.</p>'}
+  <p class="muted small">Side A counts each song once in the shuffle, so repeats never play twice in a round. To remove them, edit the playlist in Spotify.</p>`;
+  $('#all')&&($('#all').onclick=e=>syncAll(e.target));
+}
+function renderHelp(m){
+  m.innerHTML=`<h2>Help &amp; home screen</h2>
+  <div class="card"><h3>Put Side A on your home screen</h3>
+  <p><b>iPhone</b></p><ol class="steps"><li>Open this page in Safari.</li><li>Tap the Share button, then <b>Add to Home Screen</b>.</li><li>Keep the name "Side A" and tap <b>Add</b>.</li><li>Open it from the new icon and connect Spotify there. The home screen app keeps its own sign-in, separate from Safari.</li></ol>
+  <p><b>Android</b></p><ol class="steps"><li>Open this page in Chrome.</li><li>Tap the ⋮ menu, then <b>Add to Home screen</b> or <b>Install app</b>.</li><li>Open it from the new icon and connect Spotify.</li></ol></div>
+  <div class="card"><h3>How it works</h3><ol class="steps">
+  <li>Each playlist gets one shuffled order that stays put.</li>
+  <li><b>Play in order</b> sends the next 100 unheard songs to your Spotify app, with Spotify's own shuffle switched off. This part needs Premium.</li>
+  <li>Songs you finish (about 30 seconds or more) get marked heard. You can also mark or undo by hand.</li>
+  <li>When every song is heard, start fresh for a new round.</li></ol></div>
+  <div class="card"><h3>Sharing with friends</h3><p class="muted">Send them this page's address. Each person makes their own free Spotify app (the steps on the first screen) and pastes in their own Client ID, so Spotify's 5-user limit doesn't apply to the group. They need Premium for that step, and the redirect URI they add is this same address:</p><code>${esc(REDIRECT)}</code></div>
+  <div class="card"><h3>Account</h3><p class="muted">${me?'Signed in as '+esc(me.name):'Signed in'} · Client ID ending ${esc((cfg.clientId||'').slice(-4))}</p>
+  <div class="row"><button class="ghost" id="so">Sign out</button><button class="ghost" id="cc">Change Client ID</button><button class="ghost" id="rs">Reset all progress</button></div>
+  <p class="muted small">Progress is saved on this device only.</p></div>`;
+  $('#so').onclick=()=>signOut(false);
+  $('#cc').onclick=()=>ask('Change Client ID?','You will be signed out and asked for a new Client ID. Your progress stays.','Change',()=>{cfg={};LS.set('cfg',cfg);signOut(false)});
+  $('#rs').onclick=()=>ask('Reset all progress?','This clears every shuffle and every heard song on this device.','Reset',()=>{try{Object.keys(localStorage).filter(k=>k.startsWith('sideA.pl.')).forEach(k=>localStorage.removeItem(k))}catch{}render();toast('Progress cleared.')});
+}
+
+/* ---------- start ---------- */
+document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>setView(b.dataset.v));
+document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#dlg').style.display='none'});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')catchUp()});
+setInterval(()=>{if(document.visibilityState==='visible')catchUp()},30000);
+(async()=>{
+  drawIcon();
+  await handleCallback();
+  render();
+  if(tok){if(!me)loadMe();await catchUp()}
+})();
+}
+</script>
+</body>
+</html>
