@@ -99,7 +99,7 @@ const LS={
   set(k,v){try{localStorage.setItem('sideA.'+k,JSON.stringify(v))}catch{toast('Storage is full or blocked, so progress may not save.')}},
   del(k){try{localStorage.removeItem('sideA.'+k)}catch{}}
 };
-const REDIRECT=location.origin+location.pathname;
+const REDIRECT=location.origin+location.pathname.replace(/index\.html$/,'');
 const SCOPES='playlist-read-private playlist-read-collaborative user-read-playback-state user-modify-playback-state user-read-recently-played';
 let cfg=LS.get('cfg',{});
 let tok=LS.get('tok',null);
