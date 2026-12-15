@@ -286,6 +286,36 @@ async function play(id){
     else toast(e.message);
   }
 }
+async function checkSpotify(id){
+  let out=$('#chkOut'),btn=$('#chk');if(!out)return;
+  btn.textContent='Checking…';
+  try{
+    busy=true;await catchUp();busy=false;
+    render();out=$('#chkOut');btn=$('#chk');if(!out)return;btn.textContent='Checking…';
+    const st=getPl(id);const exp=unheard(st);
+    const [pl,qu]=await Promise.all([api('/me/player'),api('/me/player/queue')]);
+    btn.textContent='Check Spotify';
+    if(!pl||!qu?.currently_playing){out.innerHTML=`<div class="card"><h3>Nothing is playing</h3><p class="muted">Spotify isn't playing anything right now. Tap Play in order to start from your next song.</p></div>`;return}
+    const cur=qu.currently_playing.uri;
+    const curName=t=>t?`${esc(t.name)}<span class="muted small"> · ${esc((t.artists||[]).map(a=>a.name).join(', '))}</span>`:'<span class="muted">nothing</span>';
+    const name=u=>{const t=st.meta[u];return t?`${esc(t[0])}<span class="muted small"> · ${esc(t[1])}</span>`:'<span class="muted">nothing</span>'};
+    const nowOk=cur===exp[0];
+    const want=exp.filter(u=>u!==cur).slice(0,5);
+    const got=(qu.queue||[]).slice(0,5);
+    let bad=nowOk?0:1;
+    const rows=want.map((u,i)=>{const g=got[i];const ok=g&&g.uri===u;if(!ok)bad++;return `<li><span class="n" style="color:${ok?'#7be0a8':'#ff8a6a'}">${ok?'✓':'✗'}</span><span class="t"><b>${name(u)}</b>${ok?'':`<span class="small">Spotify has: ${curName(g)}</span>`}</span></li>`}).join('');
+    const ctx=pl.context?.uri||'';const mirror=LS.get('mirror',{})[id];
+    const ctxOk=ctx==='spotify:playlist:'+mirror||ctx==='spotify:playlist:'+id||(id==='liked'&&/:collection(:tracks)?$/.test(ctx));
+    const shuf=pl.shuffle_state;
+    out.innerHTML=`<div class="card"><h3>${bad?'Spotify is off track':'Spotify is right on track'}</h3>
+      <p class="small" style="margin:0 0 8px"><b>Playing now:</b> ${curName(qu.currently_playing)} ${nowOk?'<span style="color:#7be0a8">✓ your next song</span>':'<span style="color:#ff8a6a">✗ Side A expected '+name(exp[0])+'</span>'}</p>
+      ${!ctxOk?'<p class="small muted" style="margin:0 0 8px">Spotify is playing from somewhere other than this playlist.</p>':''}
+      ${shuf?'<p class="small muted" style="margin:0 0 8px">Spotify\'s own shuffle is on, which scrambles the order.</p>':''}
+      <ol class="up">${rows}</ol>
+      ${bad||shuf?'<div class="row" style="margin-top:12px"><button class="pri" id="fix">Fix it: restart at my next song</button></div>':''}</div>`;
+    $('#fix')&&($('#fix').onclick=async()=>{await play(id);setTimeout(()=>checkSpotify(id),2500)});
+  }catch(e){busy=false;btn.textContent='Check Spotify';out.innerHTML=`<div class="card"><p class="muted">Could not check Spotify: ${esc(e.message)}</p></div>`}
+}
 async function catchUp(){
   if(!tok)return;
   const last=LS.get('lastCheck',Date.now()-3600e3);
@@ -397,8 +427,9 @@ async function renderPlaylist(m){
     <div class="k">${esc(p.name)} · song ${heardN+1} of ${total}</div>
     <h2>${esc(mt[0])}</h2><p class="art">${esc(mt[1])}</p>
     ${prog}
-    <div class="row"><button id="play">▶&nbsp; Play in order</button><a class="btn" href="${trackLink(nx)}" target="_blank" rel="noopener">Open in Spotify</a><button class="ghost" id="mark">Mark heard</button></div>
+    <div class="row"><button id="play">▶&nbsp; Play in order</button><a class="btn" href="${trackLink(nx)}" target="_blank" rel="noopener">Open in Spotify</a><button class="ghost" id="mark">Mark heard</button><button class="ghost" id="chk">Check Spotify</button></div>
   </div></section>
+  <div id="chkOut"></div>
   <div class="card"><h3>Coming up</h3>
   <ol class="up">${up.slice(1,21).map((u,i)=>li(u,heardN+i+2,`<button class="ghost" data-h="${esc(u)}">Heard</button>`)).join('')||'<li class="muted">That was the last one.</li>'}</ol></div>`
   :`<section class="deck">${rec}<div><div class="k">${esc(p.name)} · round ${st.round||1} complete</div><h2>Every song, heard.</h2><p class="art">Flip the record for a fresh shuffle.</p>${prog}<button id="fresh2">Start fresh</button></div></section>`}
@@ -408,6 +439,7 @@ async function renderPlaylist(m){
   $('#back').onclick=()=>setView('library');
   $('#play')&&($('#play').onclick=()=>play(openId));
   $('#mark')&&($('#mark').onclick=()=>markHeard(openId,nx,true));
+  $('#chk')&&($('#chk').onclick=()=>checkSpotify(openId));
   const fr=()=>ask('Start fresh?','This makes a brand-new shuffle and clears what you have heard in this playlist.','Start fresh',()=>startFresh(openId));
   $('#fresh').onclick=fr;$('#fresh2')&&($('#fresh2').onclick=()=>startFresh(openId));
   $('#sync').onclick=async()=>{$('#sync').textContent='Checking…';busy=true;try{await loadLists();await syncPl(openId,true);toast('Up to date.')}catch(e){toast(e.message)}busy=false;render()};
