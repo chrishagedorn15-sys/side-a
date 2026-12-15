@@ -148,7 +148,7 @@ let view='library',openId=null,busy=false;
 
 /* ---------- small UI helpers ---------- */
 let toastT;
-function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toastT);toastT=setTimeout(()=>t.style.display='none',4500)}
+function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toastT);toastT=setTimeout(()=>t.style.display='none',m.length>90?10000:4500)}
 function ask(title,body,ok,fn){$('#dlgT').textContent=title;$('#dlgB').textContent=body;$('#dlgOk').textContent=ok;$('#dlg').style.display='flex';$('#dlgOk').onclick=()=>{$('#dlg').style.display='none';fn()};$('#dlgNo').onclick=()=>$('#dlg').style.display='none';$('#dlgOk').focus()}
 async function copy(text){try{await navigator.clipboard.writeText(text);toast('Copied')}catch{toast('Copy failed. Press and hold the address to copy it.')}}
 const rnd=n=>{const a=new Uint32Array(1);crypto.getRandomValues(a);return a[0]%n};
@@ -273,15 +273,16 @@ const MIRROR_PREFIX='Side A · ';
 async function ensureMirror(id,name,fresh){
   const map=LS.get('mirror',{});
   if(map[id]&&!fresh)return map[id];
-  const j=await api('/me/playlists',{method:'POST',body:JSON.stringify({name:MIRROR_PREFIX+name,public:false,description:'Your fixed shuffle from Side A. Side A refills this playlist, so edit the original instead.'})});
+  const j=await tagged('create playlist',()=>api('/me/playlists',{method:'POST',body:JSON.stringify({name:MIRROR_PREFIX+name,public:false,description:'Your fixed shuffle from Side A. Side A refills this playlist, so edit the original instead.'})}));
   map[id]=j.id;LS.set('mirror',map);return j.id;
 }
+async function tagged(step,fn){try{return await fn()}catch(e){e.step=e.step||step;throw e}}
 async function fillMirror(id,up){
   const p=playlists.find(x=>x.id===id);const name=p?.name||'Playlist';
   let mid=await ensureMirror(id,name);
   const first=up.slice(0,100);
   try{await api(`/playlists/${mid}/items`,{method:'PUT',body:JSON.stringify({uris:first})})}
-  catch(e){if(e.status!==404&&e.status!==403)throw e;mid=await ensureMirror(id,name,true);await api(`/playlists/${mid}/items`,{method:'PUT',body:JSON.stringify({uris:first})})}
+  catch(e){if(e.status!==404&&e.status!==403)throw e;mid=await ensureMirror(id,name,true);await tagged('add songs',()=>api(`/playlists/${mid}/items`,{method:'PUT',body:JSON.stringify({uris:first})}))}
   return mid;
 }
 async function fillRest(mid,up){
@@ -302,7 +303,7 @@ async function play(id){
     const q='?device_id='+encodeURIComponent(act.id);
     let body={uris:up},where='';
     let mid=null;
-    try{mid=await fillMirror(id,up);body={context_uri:'spotify:playlist:'+mid,offset:{position:0}};where=' from your Side A playlist'}catch(e){body={uris:up.slice(0,100)};where=' as a song list. Spotify would not let Side A make a playlist for this account ('+(e.status||'error')+(e.status===403?': only the owner of the Spotify app can, so set up your own Client ID from Help':'')+')'}
+    try{mid=await fillMirror(id,up);body={context_uri:'spotify:playlist:'+mid,offset:{position:0}};where=' from your Side A playlist'}catch(e){body={uris:up.slice(0,100)};LS.set('lastErr',{at:Date.now(),status:e.status||0,msg:e.message||'',step:e.step||''});where=' as a song list. Spotify refused the playlist step ('+(e.step?e.step+', ':'')+(e.status||'error')+': '+(e.message||'no message')+')'}
     try{await api('/me/player/shuffle'+q+'&state=false',{method:'PUT'})}catch{}
     await api('/me/player/play'+q,{method:'PUT',body:JSON.stringify(body)});
     try{await api('/me/player/shuffle'+q+'&state=false',{method:'PUT'})}catch{}
@@ -566,7 +567,7 @@ function renderHelp(m){
   <div class="row"><button class="ghost" id="plain">Copy plain address</button></div></div>
   <div class="card"><h3>Account</h3><p class="muted">${me?'Signed in as '+esc(me.name):'Signed in'} · Client ID ending ${esc((cfg.clientId||'').slice(-4))}</p>
   <div class="row"><button class="ghost" id="so">Sign out</button><button class="ghost" id="cc">Change Client ID</button><button class="ghost" id="rs">Reset all progress</button></div>
-  <p class="muted small">Progress is saved on this device only.</p></div>`;
+  <p class="muted small">Progress is saved on this device only.</p>${(()=>{const e=LS.get('lastErr',null);return e?`<p class="small" style="margin-top:10px"><b>Last playlist problem:</b> ${esc(e.step||'playlist')} failed with ${esc(e.status)}: ${esc(e.msg)} <span class="muted">(${esc(new Date(e.at).toLocaleString())})</span></p>`:''})()}</div>`;
   $('#inv').onclick=()=>copy(REDIRECT+'?cid='+encodeURIComponent(cfg.clientId||''));
   $('#plain').onclick=()=>copy(REDIRECT);
   $('#so').onclick=()=>signOut(false);
