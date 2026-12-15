@@ -306,7 +306,7 @@ async function play(id){
     try{await api('/me/player/shuffle'+q+'&state=false',{method:'PUT'})}catch{}
     await api('/me/player/play'+q,{method:'PUT',body:JSON.stringify(body)});
     try{await api('/me/player/shuffle'+q+'&state=false',{method:'PUT'})}catch{}
-    LS.set('active',{id,at:Date.now()-5000});
+    LS.set('active',{id,at:Date.now()-5000});LS.set('lastOpen',id);
     toast('Playing on '+act.name+where+'. Songs get marked heard as you listen.');
     if(mid&&up.length>100){try{await fillRest(mid,up);toast('All '+up.length+' songs are in your Side A playlist.')}catch{toast('Spotify stopped part way through loading the playlist. Tap Play in order again to finish.')}}
   }catch(e){
@@ -467,7 +467,7 @@ async function renderLibrary(m){
   m.innerHTML=`<div class="top"><h2 style="font-size:30px;margin:0">Your library</h2><button class="ghost" id="ref">Refresh</button></div>
   <p class="muted small" style="margin:6px 0 0">Each list keeps one shuffle until you start fresh.</p>
   <div id="list" class="lib">${rows||'<p class="muted">Loading your playlists…</p>'}</div>`;
-  m.querySelectorAll('.pl').forEach(b=>b.onclick=()=>{const pp=playlists.find(x=>x.id===b.dataset.id);if(pp?.needsAuth){ask('Reconnect Spotify?','Side A needs one more permission from Spotify to read your Liked Songs. Your progress stays.','Reconnect',login);return}openId=b.dataset.id;render();scrollTo(0,0)});
+  m.querySelectorAll('.pl').forEach(b=>b.onclick=()=>{const pp=playlists.find(x=>x.id===b.dataset.id);if(pp?.needsAuth){ask('Reconnect Spotify?','Side A needs one more permission from Spotify to read your Liked Songs. Your progress stays.','Reconnect',login);return}openId=b.dataset.id;LS.set('lastOpen',openId);render();scrollTo(0,0)});
   $('#ref').onclick=async()=>{busy=true;$('#ref').textContent='Refreshing…';try{await loadLists()}catch(e){toast(e.message)}busy=false;render()};
   if(!playlists.length&&!busy){busy=true;try{await loadLists()}catch(e){toast(e.message)}busy=false;if(playlists.length)render();else $('#list').innerHTML='<p class="muted">No playlists found on this account.</p>'}
 }
@@ -574,6 +574,7 @@ setInterval(()=>{if(document.visibilityState==='visible')catchUp()},30000);
 (async()=>{
   try{if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js')}catch{}
   await handleCallback();
+  {const lo=LS.get('lastOpen',null);if(tok&&lo&&playlists.some(p=>p.id===lo&&!p.needsAuth))openId=lo}
   render();
   if(tok){if(!me)loadMe();await catchUp();if(!playlists.some(p=>p.liked)){try{await loadLists();if(view==='library'&&!openId)render()}catch{}}}
 })();
