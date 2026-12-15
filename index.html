@@ -377,12 +377,28 @@ async function catchUp(){
     else if(/:collection(:tracks)?$/.test(ctx))pid='liked';
     else if(!ctx&&act&&t>=act.at)pid=act.id;
     if(!pid)continue;
-    const st=getPl(pid);const u=resolveUri(st,it.track);
-    if(!st||!u||st.heard[u])continue;
+    const st0=getPl(pid);const u=resolveUri(st0,it.track);
+    if(!st0||!u||st0.heard[u])continue;
+    const fromMirror=ctx.startsWith('spotify:playlist:')&&ctx.split(':')[2]===LS.get('mirror',{})[pid];
+    if((fromMirror||(!ctx&&act&&t>=act.at))&&jumpTo(pid,u))changed=true;
+    const st=getPl(pid);
     st.heard[u]=t;savePl(pid,st);changed=true;
   }
   LS.set('lastCheck',maxT+1);
   if(changed&&!busy)render();
+}
+function jumpTo(id,u){
+  const st=getPl(id);if(!st)return false;
+  const nj=LS.get('noJump',null);if(nj&&nj.id===id&&nj.to===u)return false;
+  const up=unheard(st),k=up.indexOf(u);if(k<=0)return false;
+  const skipped=up.slice(0,k),now=Date.now();
+  for(const x of skipped)st.heard[x]=now;savePl(id,st);
+  LS.set('lastJump',{id,to:u,uris:skipped,at:now});return true;
+}
+function undoJump(){
+  const lj=LS.get('lastJump',null);if(!lj)return;
+  const st=getPl(lj.id);if(st){for(const u of lj.uris)delete st.heard[u];savePl(lj.id,st)}
+  LS.set('noJump',{id:lj.id,to:lj.to});LS.del('lastJump');render();toast('Undone. Those songs are back in your shuffle.');
 }
 function markHeard(id,u,on){const st=getPl(id);if(on)st.heard[u]=Date.now();else delete st.heard[u];savePl(id,st);render()}
 function startFresh(id){const st=getPl(id);st.order=shuffle([...st.order]);st.heard={};st.round=(st.round||1)+1;savePl(id,st);render();toast('New shuffle ready.')}
@@ -405,7 +421,7 @@ async function pollNow(){
   clearTimeout(npT);const g=++npGen;
   if(!tok||view!=='library'||!openId)return;
   if(document.visibilityState==='visible'){
-    try{const j=await api('/me/player/currently-playing?market=from_token');if(g!==npGen)return;const it=j?.item;nowPlaying={uri:(it&&resolveUri(getPl(openId),it))||it?.uri||'',name:it?.name||'',ctx:j?.context?.uri||'',on:!!j?.is_playing}}catch{}
+    try{const j=await api('/me/player?market=from_token');if(g!==npGen)return;const it=j?.item;nowPlaying={uri:(it&&resolveUri(getPl(openId),it))||it?.uri||'',name:it?.name||'',ctx:j?.context?.uri||'',shuf:!!j?.shuffle_state,on:!!j?.is_playing}}catch{}
     const sg=document.querySelector('.stage');
     if(sg){const on=nowPlaying.on&&nowPlaying.uri===sg.dataset.u;sg.classList.toggle('on',on);const t=document.querySelector('.npt');if(t)t.textContent=on?'Now playing':'Up next';document.querySelector('.np')?.classList.toggle('on',on);
       if(!on&&nowPlaying.on&&nowPlaying.uri){
@@ -415,7 +431,7 @@ async function pollNow(){
           const up=unheard(st),k=up.indexOf(nowPlaying.uri);
           const mid=LS.get('mirror',{})[openId],c=nowPlaying.ctx;
           const fromHere=c==='spotify:playlist:'+mid||c==='spotify:playlist:'+openId||(openId==='liked'&&/:collection(:tracks)?$/.test(c))||(!c&&LS.get('active',{}).id===openId);
-          if(fromHere&&k>0&&k<=3&&!busy){for(const u of up.slice(0,k))st.heard[u]=Date.now();savePl(openId,st);render();return}
+          if(fromHere&&!nowPlaying.shuf&&k>0&&!busy&&jumpTo(openId,nowPlaying.uri)){render();return}
           if(Date.now()-lastCU>20000){lastCU=Date.now();catchUp()}
         }
       }
@@ -512,6 +528,7 @@ async function renderPlaylist(m){
   const stage=nx?`<div class="stage${nowPlaying.uri===nx&&nowPlaying.on?' on':''}" data-u="${esc(nx)}" aria-hidden="true"><div class="rec2"><div class="disc"><div class="lbl">${art}</div></div></div><div class="sleeve">${art}</div></div>`:'';
   const prog=`<div class="bar"><i style="width:${pct}%"></i></div><div class="pk"><span>${heardN} heard</span><span>${up.length} to go</span></div>`;
   m.innerHTML=`<div class="top"><button class="ghost" id="back">← Library</button><span class="chip">Round ${st.round||1}</span></div>
+  ${(()=>{const lj=LS.get('lastJump',null);return lj&&lj.id===openId&&Date.now()-lj.at<3600e3&&lj.uris.length?`<div class="card row" style="justify-content:space-between"><span class="small">Picked up at <b>${esc((st.meta[lj.to]||['that song'])[0])}</b> and marked the ${lj.uris.length} song${lj.uris.length>1?'s':''} you skipped as heard.</span><button class="ghost" id="undoJ">Undo</button></div>`:''})()}
   ${nx?`<section class="deck">${stage}<div>
     <div class="k"><span class="np${nowPlaying.uri===nx&&nowPlaying.on?' on':''}"><span class="eq"><i></i><i></i><i></i></span><span class="npt">${nowPlaying.uri===nx&&nowPlaying.on?'Now playing':'Up next'}</span></span> · ${esc(p.name)} · song ${heardN+1} of ${total}</div>
     <h2>${esc(mt[0])}</h2><p class="art">${esc(mt[1])}</p>
@@ -529,6 +546,7 @@ async function renderPlaylist(m){
   $('#play')&&($('#play').onclick=()=>play(openId));
   $('#mark')&&($('#mark').onclick=()=>markHeard(openId,nx,true));
   $('#chk')&&($('#chk').onclick=()=>checkSpotify(openId));
+  $('#undoJ')&&($('#undoJ').onclick=undoJump);
   $('#openSp')&&($('#openSp').onclick=async e=>{
     if(!(tok.s||'').includes('playlist-modify-private'))return;
     e.preventDefault();const a=e.currentTarget;a.textContent='Opening…';
@@ -586,7 +604,7 @@ function renderHelp(m){
   <div class="card"><h3>How it works</h3><ol class="steps">
   <li>Each playlist gets one shuffled order that stays put.</li>
   <li><b>Play in order</b> fills a private playlist in your Spotify called "Side A · <i>playlist name</i>" with all your unheard songs, in order, and plays it with Spotify's shuffle switched off. Tap it again any time to refill it from where you are. This part needs Premium.</li>
-  <li>Songs you finish (about 30 seconds or more) get marked heard. You can also mark or undo by hand.</li>
+  <li>Songs you finish (about 30 seconds or more) get marked heard. If you jump ahead in the playlist, Side A picks up at the song you jumped to and marks the ones you skipped as heard, with an Undo button in case it was a mistake. Jumps are ignored while Spotify's own shuffle is on.</li>
   <li>When every song is heard, start fresh for a new round.</li></ol></div>
   <div class="card"><h3>Share Side A</h3>
   <p><b>Up to 5 friends: use your invite link.</b></p>
