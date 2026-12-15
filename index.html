@@ -119,7 +119,7 @@ const LS={
   del(k){try{localStorage.removeItem('sideA.'+k)}catch{}}
 };
 const REDIRECT=location.origin+location.pathname.replace(/index\.html$/,'');
-const SCOPES='playlist-read-private playlist-read-collaborative user-read-playback-state user-modify-playback-state user-read-recently-played user-library-read';
+const SCOPES='playlist-read-private playlist-read-collaborative user-read-playback-state user-modify-playback-state user-read-recently-played user-library-read playlist-modify-private playlist-modify-public';
 let cfg=LS.get('cfg',{});
 let tok=LS.get('tok',null);
 let playlists=LS.get('lists',[]);
@@ -193,8 +193,9 @@ async function loadLists(){
   let url='/me/playlists?limit=50',out=[];
   while(url){
     const j=await api(url);
+    const mirrors=Object.values(LS.get('mirror',{}));
     for(const p of j.items||[]){
-      if(!p)continue;
+      if(!p||mirrors.includes(p.id)||String(p.name).startsWith('Side A · '))continue;
       const imgs=p.images||[];
       out.push({id:p.id,name:p.name,img:imgs.length?imgs[imgs.length>1?1:0].url:'',n:p.items?.total??p.tracks?.total??0,snap:p.snapshot_id,owner:p.owner?.display_name||''});
     }
@@ -248,19 +249,37 @@ async function syncPl(id,force,onCount){
 const unheard=st=>st.order.filter(u=>!st.heard[u]);
 
 /* ---------- listening ---------- */
+const MIRROR_PREFIX='Side A · ';
+async function ensureMirror(id,name,fresh){
+  const map=LS.get('mirror',{});
+  if(map[id]&&!fresh)return map[id];
+  const j=await api('/me/playlists',{method:'POST',body:JSON.stringify({name:MIRROR_PREFIX+name,public:false,description:'Your fixed shuffle from Side A. Side A refills this playlist, so edit the original instead.'})});
+  map[id]=j.id;LS.set('mirror',map);return j.id;
+}
+async function fillMirror(id,up){
+  const p=playlists.find(x=>x.id===id);const name=p?.name||'Playlist';
+  let mid=await ensureMirror(id,name);
+  try{await api(`/playlists/${mid}/items`,{method:'PUT',body:JSON.stringify({uris:up})})}
+  catch(e){if(e.status!==404&&e.status!==403)throw e;mid=await ensureMirror(id,name,true);await api(`/playlists/${mid}/items`,{method:'PUT',body:JSON.stringify({uris:up})})}
+  return mid;
+}
 async function play(id){
   const st=getPl(id);const up=unheard(st).slice(0,100);
   if(!up.length)return;
+  if(!(tok.s||'').includes('playlist-modify-private')){ask('Reconnect Spotify?','To play your shuffle as a real playlist in Spotify, Side A needs permission to make and update its own playlist. Your progress stays.','Reconnect',login);return}
   try{
     const d=await api('/me/player/devices');
     const devs=d?.devices||[];
     if(!devs.length){toast('Open Spotify on your phone first, then tap Play again.');return}
     const act=devs.find(x=>x.is_active)||devs[0];
     const q='?device_id='+encodeURIComponent(act.id);
-    await api('/me/player/play'+q,{method:'PUT',body:JSON.stringify({uris:up})});
+    let body={uris:up},where='';
+    try{const mid=await fillMirror(id,up);body={context_uri:'spotify:playlist:'+mid,offset:{position:0}};where=' from your Side A playlist'}catch{}
+    try{await api('/me/player/shuffle'+q+'&state=false',{method:'PUT'})}catch{}
+    await api('/me/player/play'+q,{method:'PUT',body:JSON.stringify(body)});
     try{await api('/me/player/shuffle'+q+'&state=false',{method:'PUT'})}catch{}
     LS.set('active',{id,at:Date.now()-5000});
-    toast('Playing on '+act.name+'. Songs get marked heard as you listen.');
+    toast('Playing on '+act.name+where+'. Songs get marked heard as you listen.');
   }catch(e){
     if(e.status===403)toast('Spotify only lets apps start playback for Premium accounts. Use "Open in Spotify" instead.');
     else if(e.status===404)toast('No active Spotify device. Open Spotify, play anything for a second, then try again.');
@@ -280,7 +299,7 @@ async function catchUp(){
     const u=it.track?.uri;if(!u)continue;
     const ctx=it.context?.uri||'';
     let pid=null;
-    if(ctx.startsWith('spotify:playlist:'))pid=ctx.split(':')[2];
+    if(ctx.startsWith('spotify:playlist:')){pid=ctx.split(':')[2];const rev=Object.entries(LS.get('mirror',{})).find(([,m])=>m===pid);if(rev)pid=rev[0]}
     else if(/:collection(:tracks)?$/.test(ctx))pid='liked';
     else if(!ctx&&act&&t>=act.at)pid=act.id;
     if(!pid)continue;
@@ -429,7 +448,7 @@ function renderHelp(m){
   <p><b>Android</b></p><ol class="steps"><li>Open this page in Chrome.</li><li>Tap the ⋮ menu, then <b>Add to Home screen</b> or <b>Install app</b>.</li><li>Open it from the new icon and connect Spotify.</li></ol></div>
   <div class="card"><h3>How it works</h3><ol class="steps">
   <li>Each playlist gets one shuffled order that stays put.</li>
-  <li><b>Play in order</b> sends the next 100 unheard songs to your Spotify app, with Spotify's own shuffle switched off. This part needs Premium.</li>
+  <li><b>Play in order</b> fills a private playlist in your Spotify called "Side A · <i>playlist name</i>" with your next 100 unheard songs, in order, and plays it with Spotify's shuffle switched off. Tap it again any time to refill it from where you are. This part needs Premium.</li>
   <li>Songs you finish (about 30 seconds or more) get marked heard. You can also mark or undo by hand.</li>
   <li>When every song is heard, start fresh for a new round.</li></ol></div>
   <div class="card"><h3>Sharing with friends</h3><p class="muted">Send them this page's address. Each person makes their own free Spotify app (the steps on the first screen) and pastes in their own Client ID, so Spotify's 5-user limit doesn't apply to the group. They need Premium for that step, and the redirect URI they add is this same address:</p><code>${esc(REDIRECT)}</code></div>
