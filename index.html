@@ -100,7 +100,7 @@ const LS={
   del(k){try{localStorage.removeItem('sideA.'+k)}catch{}}
 };
 const REDIRECT=location.origin+location.pathname.replace(/index\.html$/,'');
-const SCOPES='playlist-read-private playlist-read-collaborative user-read-playback-state user-modify-playback-state user-read-recently-played';
+const SCOPES='playlist-read-private playlist-read-collaborative user-read-playback-state user-modify-playback-state user-read-recently-played user-library-read';
 let cfg=LS.get('cfg',{});
 let tok=LS.get('tok',null);
 let playlists=LS.get('lists',[]);
@@ -142,7 +142,7 @@ async function tokenReq(body){
     const res=await fetch('https://accounts.spotify.com/api/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(body)});
     const j=await res.json();
     if(!res.ok)return null;
-    tok={a:j.access_token,r:j.refresh_token||tok?.r,exp:Date.now()+(j.expires_in-60)*1000};
+    tok={a:j.access_token,r:j.refresh_token||tok?.r,s:j.scope||tok?.s||'',exp:Date.now()+(j.expires_in-60)*1000};
     LS.set('tok',tok);return tok;
   }catch{return null}
 }
@@ -189,6 +189,10 @@ async function loadLists(){
     }
     url=j.next;
   }
+  let liked={id:'liked',name:'Liked Songs',img:'',n:0,snap:'',liked:true};
+  if(!(tok.s||'').includes('user-library-read'))liked.needsAuth=true;
+  else{try{const j=await api('/me/tracks?limit=1');liked.n=j.total||0;liked.snap=liked.n+'|'+(j.items?.[0]?.added_at||'')}catch(e){liked.needsAuth=e.status===401||e.status===403}}
+  out.unshift(liked);
   playlists=out;LS.set('lists',out);
 }
 const getPl=id=>LS.get('pl.'+id,null);
@@ -198,7 +202,7 @@ async function syncPl(id,force,onCount){
   const p=playlists.find(x=>x.id===id);
   let st=getPl(id);
   if(st&&!force&&p&&st.snap===p.snap)return st;
-  let url=`/playlists/${id}/items?limit=100&additional_types=track`,raw=[];
+  let url=id==='liked'?'/me/tracks?limit=50':`/playlists/${id}/items?limit=100&additional_types=track`,raw=[];
   while(url){
     const j=await api(url);
     for(const e of j.items||[]){
@@ -266,6 +270,7 @@ async function catchUp(){
     const ctx=it.context?.uri||'';
     let pid=null;
     if(ctx.startsWith('spotify:playlist:'))pid=ctx.split(':')[2];
+    else if(/:collection(:tracks)?$/.test(ctx))pid='liked';
     else if(!ctx&&act&&t>=act.at)pid=act.id;
     if(!pid)continue;
     const st=getPl(pid);
@@ -326,14 +331,14 @@ function bindSetup(){
 async function renderLibrary(m){
   const rows=playlists.map(p=>{
     const st=getPl(p.id);
-    let sub=`${p.n} songs · not started`,pct=0;
+    let sub=p.needsAuth?'Tap to reconnect and add your Liked Songs':`${p.n} songs · not started`,pct=0;
     if(st){const h=st.order.length-unheard(st).length;pct=st.order.length?h/st.order.length*100:0;sub=`${h} of ${st.order.length} heard · round ${st.round||1}`}
-    return `<button class="pl" data-id="${esc(p.id)}">${p.img?`<img src="${esc(p.img)}" alt="" loading="lazy">`:'<span class="ph"></span>'}<span style="flex:1"><b>${esc(p.name)}</b><span class="muted small">${esc(sub)}</span>${st?`<span class="bar"><i style="width:${pct}%"></i></span>`:''}</span></button>`;
+    return `<button class="pl" data-id="${esc(p.id)}">${p.img?`<img src="${esc(p.img)}" alt="" loading="lazy">`:p.liked?'<span class="ph" style="display:grid;place-items:center;background:linear-gradient(135deg,#4b2ba8,#ff6b4a)"><svg width="26" height="26" viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.1C.9 8.6 3 5 6.6 5c2 0 3.4 1.1 4.4 2.5C12 6.1 13.4 5 15.4 5 19 5 21.1 8.6 19.6 11.9 17.5 16.4 12 21 12 21z"/></svg></span>':'<span class="ph"></span>'}<span style="flex:1"><b>${esc(p.name)}</b><span class="muted small">${esc(sub)}</span>${st?`<span class="bar"><i style="width:${pct}%"></i></span>`:''}</span></button>`;
   }).join('');
   m.innerHTML=`<div class="row" style="justify-content:space-between"><h2>Shuffle library</h2><button class="ghost" id="ref">Refresh</button></div>
   <p class="muted small">Pick a playlist. Its shuffle order stays fixed until you start fresh.</p>
   <div id="list">${rows||'<p class="muted">Loading your playlists…</p>'}</div>`;
-  m.querySelectorAll('.pl').forEach(b=>b.onclick=()=>{openId=b.dataset.id;render();scrollTo(0,0)});
+  m.querySelectorAll('.pl').forEach(b=>b.onclick=()=>{const pp=playlists.find(x=>x.id===b.dataset.id);if(pp?.needsAuth){ask('Reconnect Spotify?','Side A needs one more permission from Spotify to read your Liked Songs. Your progress stays.','Reconnect',login);return}openId=b.dataset.id;render();scrollTo(0,0)});
   $('#ref').onclick=async()=>{busy=true;$('#ref').textContent='Refreshing…';try{await loadLists()}catch(e){toast(e.message)}busy=false;render()};
   if(!playlists.length&&!busy){busy=true;try{await loadLists()}catch(e){toast(e.message)}busy=false;if(playlists.length)render();else $('#list').innerHTML='<p class="muted">No playlists found on this account.</p>'}
 }
@@ -433,7 +438,7 @@ setInterval(()=>{if(document.visibilityState==='visible')catchUp()},30000);
   drawIcon();
   await handleCallback();
   render();
-  if(tok){if(!me)loadMe();await catchUp()}
+  if(tok){if(!me)loadMe();await catchUp();if(!playlists.some(p=>p.liked)){try{await loadLists();if(view==='library'&&!openId)render()}catch{}}}
 })();
 }
 </script>
