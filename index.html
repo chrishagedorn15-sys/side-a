@@ -389,7 +389,7 @@ async function pollNow(){
   clearTimeout(npT);
   if(!tok||view!=='library'||!openId)return;
   if(document.visibilityState==='visible'){
-    try{const j=await api('/me/player/currently-playing');nowPlaying={uri:j?.item?.uri||'',on:!!j?.is_playing}}catch{}
+    try{const j=await api('/me/player/currently-playing?market=from_token');const it=j?.item;nowPlaying={uri:it?.linked_from?.uri||it?.uri||'',alt:it?.uri||'',name:it?.name||'',on:!!j?.is_playing};const sg0=document.querySelector('.stage');if(sg0&&nowPlaying.alt===sg0.dataset.u)nowPlaying.uri=nowPlaying.alt}catch{}
     const sg=document.querySelector('.stage');
     if(sg){const on=nowPlaying.on&&nowPlaying.uri===sg.dataset.u;sg.classList.toggle('on',on);const t=document.querySelector('.npt');if(t)t.textContent=on?'Now playing':'Up next';document.querySelector('.np')?.classList.toggle('on',on);
       if(!on&&nowPlaying.on&&nowPlaying.uri){
