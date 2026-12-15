@@ -95,6 +95,9 @@ nav button[aria-current=page]{color:var(--dark);background:var(--sun)}
 .eq i{width:3px;background:var(--dark);border-radius:2px;animation:eq .9s ease-in-out infinite}
 .eq i:nth-child(2){animation-delay:-.3s}.eq i:nth-child(3){animation-delay:-.6s}
 @keyframes eq{0%,100%{height:3px}50%{height:12px}}
+.ctl{display:flex;align-items:center;gap:14px;margin:0 0 16px}
+.deck button.rd{width:56px;height:56px;min-height:0;padding:0;border-radius:50%;display:grid;place-items:center;background:rgba(26,10,16,.14);color:var(--dark);border:2px solid rgba(26,10,16,.55)}
+.deck button.rd.big{width:72px;height:72px;background:var(--dark);color:#fff4ec;border:0;box-shadow:0 10px 24px rgba(70,0,25,.35)}
 ol.up li .th{width:44px;height:44px;border-radius:8px;object-fit:cover;flex:none}
 .deck .k{font-size:14px;font-weight:700;opacity:.72}
 .deck h2{font-size:clamp(30px,8vw,48px);margin:6px 0 4px;overflow-wrap:anywhere}
@@ -416,6 +419,25 @@ async function refreshSnap(id,force){
     if(openId===id&&!busy)render();
   }catch{}
 }
+function isFromHere(id){const mid=LS.get('mirror',{})[id],c=nowPlaying.ctx||'';return !!nowPlaying.uri&&(c==='spotify:playlist:'+mid||c==='spotify:playlist:'+id||(id==='liked'&&/:collection(:tracks)?$/.test(c))||(!c&&LS.get('active',{}).id===id))}
+const IC={play:'<svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="M8 5.5v13a1 1 0 0 0 1.5.86l10.6-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>',pause:'<svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><rect x="6" y="5" width="4.2" height="14" rx="1.2" fill="currentColor"/><rect x="13.8" y="5" width="4.2" height="14" rx="1.2" fill="currentColor"/></svg>',skip:'<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M5 6.2v11.6a1 1 0 0 0 1.55.83L15 13v4.8a1.2 1.2 0 0 0 2.4 0V6.2a1.2 1.2 0 0 0-2.4 0V11L6.55 5.37A1 1 0 0 0 5 6.2z"/></svg>'};
+function setPP(on){const b=document.getElementById('pp');if(!b)return;b.innerHTML=on?IC.pause:IC.play;b.setAttribute('aria-label',on?'Pause':'Play')}
+function playerErr(e){if(e.status===403)toast('Spotify only lets apps control playback for Premium accounts.');else if(e.status===404)toast('No active Spotify device. Open Spotify, play anything for a second, then try again.');else toast(e.message)}
+async function togglePlay(id){
+  try{
+    if(nowPlaying.on){await api('/me/player/pause',{method:'PUT'});nowPlaying.on=false;setPP(false)}
+    else if(isFromHere(id)){await api('/me/player/play',{method:'PUT'});nowPlaying.on=true;setPP(true)}
+    else{await play(id)}
+  }catch(e){playerErr(e)}
+  setTimeout(pollNow,900);
+}
+async function skipSong(id,nx){
+  try{
+    if(isFromHere(id)&&nowPlaying.on){await api('/me/player/next',{method:'POST'})}
+    markHeard(id,nx,true);
+  }catch(e){playerErr(e)}
+  setTimeout(pollNow,900);
+}
 let npGen=0;
 async function pollNow(){
   clearTimeout(npT);const g=++npGen;
@@ -423,14 +445,14 @@ async function pollNow(){
   if(document.visibilityState==='visible'){
     try{const j=await api('/me/player?market=from_token');if(g!==npGen)return;const it=j?.item;nowPlaying={uri:(it&&resolveUri(getPl(openId),it))||it?.uri||'',name:it?.name||'',ctx:j?.context?.uri||'',shuf:!!j?.shuffle_state,on:!!j?.is_playing}}catch{}
     const sg=document.querySelector('.stage');
+    setPP(nowPlaying.on&&isFromHere(openId));
     if(sg){const on=nowPlaying.on&&nowPlaying.uri===sg.dataset.u;sg.classList.toggle('on',on);const t=document.querySelector('.npt');if(t)t.textContent=on?'Now playing':'Up next';document.querySelector('.np')?.classList.toggle('on',on);
       if(!on&&nowPlaying.on&&nowPlaying.uri){
         refreshSnap(openId);
         const st=getPl(openId);
         if(st?.meta?.[nowPlaying.uri]){
           const up=unheard(st),k=up.indexOf(nowPlaying.uri);
-          const mid=LS.get('mirror',{})[openId],c=nowPlaying.ctx;
-          const fromHere=c==='spotify:playlist:'+mid||c==='spotify:playlist:'+openId||(openId==='liked'&&/:collection(:tracks)?$/.test(c))||(!c&&LS.get('active',{}).id===openId);
+          const fromHere=isFromHere(openId);
           if(fromHere&&!nowPlaying.shuf&&k>0&&!busy&&jumpTo(openId,nowPlaying.uri)){render();return}
           if(Date.now()-lastCU>20000){lastCU=Date.now();catchUp()}
         }
@@ -533,6 +555,7 @@ async function renderPlaylist(m){
     <div class="k"><span class="np${nowPlaying.uri===nx&&nowPlaying.on?' on':''}"><span class="eq"><i></i><i></i><i></i></span><span class="npt">${nowPlaying.uri===nx&&nowPlaying.on?'Now playing':'Up next'}</span></span> · ${esc(p.name)} · song ${heardN+1} of ${total}</div>
     <h2>${esc(mt[0])}</h2><p class="art">${esc(mt[1])}</p>
     ${prog}
+    <div class="ctl"><button class="rd big" id="pp" aria-label="${nowPlaying.on&&isFromHere(openId)?'Pause':'Play'}">${nowPlaying.on&&isFromHere(openId)?IC.pause:IC.play}</button><button class="rd" id="skp" aria-label="Skip">${IC.skip}</button></div>
     <div class="row"><button id="play">▶&nbsp; Play in order</button><a class="btn" id="openSp" href="${trackLink(nx)}" target="_blank" rel="noopener">Open in Spotify</a><button class="ghost" id="mark">Mark heard</button><button class="ghost" id="chk">Check Spotify</button></div>
   </div></section>
   <div id="chkOut"></div>
@@ -547,6 +570,8 @@ async function renderPlaylist(m){
   $('#mark')&&($('#mark').onclick=()=>markHeard(openId,nx,true));
   $('#chk')&&($('#chk').onclick=()=>checkSpotify(openId));
   $('#undoJ')&&($('#undoJ').onclick=undoJump);
+  $('#pp')&&($('#pp').onclick=()=>togglePlay(openId));
+  $('#skp')&&($('#skp').onclick=()=>skipSong(openId,nx));
   $('#openSp')&&($('#openSp').onclick=async e=>{
     if(!(tok.s||'').includes('playlist-modify-private'))return;
     e.preventDefault();const a=e.currentTarget;a.textContent='Opening…';
