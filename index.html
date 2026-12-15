@@ -420,7 +420,7 @@ async function refreshSnap(id,force){
   }catch{}
 }
 function isFromHere(id){const mid=LS.get('mirror',{})[id],c=nowPlaying.ctx||'';return !!nowPlaying.uri&&(c==='spotify:playlist:'+mid||c==='spotify:playlist:'+id||(id==='liked'&&/:collection(:tracks)?$/.test(c))||(!c&&LS.get('active',{}).id===id))}
-const IC={play:'<svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="M8 5.5v13a1 1 0 0 0 1.5.86l10.6-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>',pause:'<svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><rect x="6" y="5" width="4.2" height="14" rx="1.2" fill="currentColor"/><rect x="13.8" y="5" width="4.2" height="14" rx="1.2" fill="currentColor"/></svg>',skip:'<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M5 6.2v11.6a1 1 0 0 0 1.55.83L15 13v4.8a1.2 1.2 0 0 0 2.4 0V6.2a1.2 1.2 0 0 0-2.4 0V11L6.55 5.37A1 1 0 0 0 5 6.2z"/></svg>'};
+const IC={play:'<svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="M8 5.5v13a1 1 0 0 0 1.5.86l10.6-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>',pause:'<svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><rect x="6" y="5" width="4.2" height="14" rx="1.2" fill="currentColor"/><rect x="13.8" y="5" width="4.2" height="14" rx="1.2" fill="currentColor"/></svg>',prev:'<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M19 6.2v11.6a1 1 0 0 1-1.55.83L9 13v4.8a1.2 1.2 0 0 1-2.4 0V6.2a1.2 1.2 0 0 1 2.4 0V11l8.45-5.63A1 1 0 0 1 19 6.2z"/></svg>',skip:'<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M5 6.2v11.6a1 1 0 0 0 1.55.83L15 13v4.8a1.2 1.2 0 0 0 2.4 0V6.2a1.2 1.2 0 0 0-2.4 0V11L6.55 5.37A1 1 0 0 0 5 6.2z"/></svg>'};
 function setPP(on){const b=document.getElementById('pp');if(!b)return;b.innerHTML=on?IC.pause:IC.play;b.setAttribute('aria-label',on?'Pause':'Play')}
 function playerErr(e){if(e.status===403)toast('Spotify only lets apps control playback for Premium accounts.');else if(e.status===404)toast('No active Spotify device. Open Spotify, play anything for a second, then try again.');else toast(e.message)}
 async function togglePlay(id){
@@ -428,6 +428,18 @@ async function togglePlay(id){
     if(nowPlaying.on){await api('/me/player/pause',{method:'PUT'});nowPlaying.on=false;setPP(false)}
     else if(isFromHere(id)){await api('/me/player/play',{method:'PUT'});nowPlaying.on=true;setPP(true)}
     else{await play(id)}
+  }catch(e){playerErr(e)}
+  setTimeout(pollNow,900);
+}
+async function prevSong(id){
+  try{
+    const into=nowPlaying.on?nowPlaying.prog+(Date.now()-(nowPlaying.at||Date.now())):nowPlaying.prog;
+    if(isFromHere(id)&&into>5000){await api('/me/player/seek?position_ms=0',{method:'PUT'});toast('Back to the start of this song.');setTimeout(pollNow,900);return}
+    const st=getPl(id);let best=null,bt=-1,bi=-1;
+    st.order.forEach((u,i)=>{const t=st.heard[u];if(t&&(t>bt||(t===bt&&i>bi))){best=u;bt=t;bi=i}});
+    if(!best){toast('This is the first song of the round.');return}
+    delete st.heard[best];savePl(id,st);LS.set('noJump',{id,to:nowPlaying.uri});render();
+    if(nowPlaying.on||isFromHere(id))await play(id);
   }catch(e){playerErr(e)}
   setTimeout(pollNow,900);
 }
@@ -443,7 +455,7 @@ async function pollNow(){
   clearTimeout(npT);const g=++npGen;
   if(!tok||view!=='library'||!openId)return;
   if(document.visibilityState==='visible'){
-    try{const j=await api('/me/player?market=from_token');if(g!==npGen)return;const it=j?.item;nowPlaying={uri:(it&&resolveUri(getPl(openId),it))||it?.uri||'',name:it?.name||'',ctx:j?.context?.uri||'',shuf:!!j?.shuffle_state,on:!!j?.is_playing}}catch{}
+    try{const j=await api('/me/player?market=from_token');if(g!==npGen)return;const it=j?.item;nowPlaying={uri:(it&&resolveUri(getPl(openId),it))||it?.uri||'',name:it?.name||'',ctx:j?.context?.uri||'',shuf:!!j?.shuffle_state,prog:j?.progress_ms||0,at:Date.now(),on:!!j?.is_playing}}catch{}
     const sg=document.querySelector('.stage');
     setPP(nowPlaying.on&&isFromHere(openId));
     if(sg){const on=nowPlaying.on&&nowPlaying.uri===sg.dataset.u;sg.classList.toggle('on',on);const t=document.querySelector('.npt');if(t)t.textContent=on?'Now playing':'Up next';document.querySelector('.np')?.classList.toggle('on',on);
@@ -555,7 +567,7 @@ async function renderPlaylist(m){
     <div class="k"><span class="np${nowPlaying.uri===nx&&nowPlaying.on?' on':''}"><span class="eq"><i></i><i></i><i></i></span><span class="npt">${nowPlaying.uri===nx&&nowPlaying.on?'Now playing':'Up next'}</span></span> · ${esc(p.name)} · song ${heardN+1} of ${total}</div>
     <h2>${esc(mt[0])}</h2><p class="art">${esc(mt[1])}</p>
     ${prog}
-    <div class="ctl"><button class="rd big" id="pp" aria-label="${nowPlaying.on&&isFromHere(openId)?'Pause':'Play'}">${nowPlaying.on&&isFromHere(openId)?IC.pause:IC.play}</button><button class="rd" id="skp" aria-label="Skip">${IC.skip}</button></div>
+    <div class="ctl"><button class="rd" id="prv" aria-label="Previous">${IC.prev}</button><button class="rd big" id="pp" aria-label="${nowPlaying.on&&isFromHere(openId)?'Pause':'Play'}">${nowPlaying.on&&isFromHere(openId)?IC.pause:IC.play}</button><button class="rd" id="skp" aria-label="Skip">${IC.skip}</button></div>
     <div class="row"><button id="play">▶&nbsp; Play in order</button><a class="btn" id="openSp" href="${trackLink(nx)}" target="_blank" rel="noopener">Open in Spotify</a><button class="ghost" id="mark">Mark heard</button><button class="ghost" id="chk">Check Spotify</button></div>
   </div></section>
   <div id="chkOut"></div>
@@ -572,6 +584,7 @@ async function renderPlaylist(m){
   $('#undoJ')&&($('#undoJ').onclick=undoJump);
   $('#pp')&&($('#pp').onclick=()=>togglePlay(openId));
   $('#skp')&&($('#skp').onclick=()=>skipSong(openId,nx));
+  $('#prv')&&($('#prv').onclick=()=>prevSong(openId));
   $('#openSp')&&($('#openSp').onclick=async e=>{
     if(!(tok.s||'').includes('playlist-modify-private'))return;
     e.preventDefault();const a=e.currentTarget;a.textContent='Opening…';
