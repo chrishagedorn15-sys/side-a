@@ -557,10 +557,18 @@ function renderHelp(m){
   <li><b>Play in order</b> fills a private playlist in your Spotify called "Side A · <i>playlist name</i>" with all your unheard songs, in order, and plays it with Spotify's shuffle switched off. Tap it again any time to refill it from where you are. This part needs Premium.</li>
   <li>Songs you finish (about 30 seconds or more) get marked heard. You can also mark or undo by hand.</li>
   <li>When every song is heard, start fresh for a new round.</li></ol></div>
-  <div class="card"><h3>Sharing with friends</h3><p class="muted">Send them this page's address. Each person makes their own free Spotify app (the steps on the first screen) and pastes in their own Client ID, so Spotify's 5-user limit doesn't apply to the group. They need Premium for that step, and the redirect URI they add is this same address:</p><code>${esc(REDIRECT)}</code></div>
+  <div class="card"><h3>Share Side A</h3>
+  <p><b>Up to 5 friends: use your invite link.</b></p>
+  <ol class="steps"><li>Open your app in the <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">Spotify dashboard</a>, go to <b>User Management</b>, and add each friend's name and the email address of their Spotify account.</li><li>Send them your invite link. It skips the setup and goes straight to Connect Spotify.</li></ol>
+  <div class="row"><button class="pri" id="inv">Copy invite link</button></div>
+  <p class="muted small">Friends need Spotify Premium for Play in order. Anyone you haven't added in User Management will get an error when they connect.</p>
+  <p style="margin-top:16px"><b>More than 5 people:</b> send them the plain address instead. They make their own free Spotify app from the first screen and use their own Client ID, so your limit doesn't apply.</p>
+  <div class="row"><button class="ghost" id="plain">Copy plain address</button></div></div>
   <div class="card"><h3>Account</h3><p class="muted">${me?'Signed in as '+esc(me.name):'Signed in'} · Client ID ending ${esc((cfg.clientId||'').slice(-4))}</p>
   <div class="row"><button class="ghost" id="so">Sign out</button><button class="ghost" id="cc">Change Client ID</button><button class="ghost" id="rs">Reset all progress</button></div>
   <p class="muted small">Progress is saved on this device only.</p></div>`;
+  $('#inv').onclick=()=>copy(REDIRECT+'?cid='+encodeURIComponent(cfg.clientId||''));
+  $('#plain').onclick=()=>copy(REDIRECT);
   $('#so').onclick=()=>signOut(false);
   $('#cc').onclick=()=>ask('Change Client ID?','You will be signed out and asked for a new Client ID. Your progress stays.','Change',()=>{cfg={};LS.set('cfg',cfg);signOut(false)});
   $('#rs').onclick=()=>ask('Reset all progress?','This clears every shuffle and every heard song on this device.','Reset',()=>{try{Object.keys(localStorage).filter(k=>k.startsWith('sideA.pl.')).forEach(k=>localStorage.removeItem(k))}catch{}render();toast('Progress cleared.')});
@@ -573,6 +581,7 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 setInterval(()=>{if(document.visibilityState==='visible')catchUp()},30000);
 (async()=>{
   try{if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js')}catch{}
+  {const q=new URLSearchParams(location.search),c=q.get('cid');if(c&&/^[a-z0-9]{32}$/i.test(c)){if(cfg.clientId!==c){cfg={clientId:c};LS.set('cfg',cfg);tok=null;LS.del('tok')}history.replaceState(null,'',REDIRECT)}}
   await handleCallback();
   {const lo=LS.get('lastOpen',null);if(tok&&lo&&playlists.some(p=>p.id===lo&&!p.needsAuth))openId=lo}
   render();
