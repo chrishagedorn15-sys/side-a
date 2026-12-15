@@ -364,14 +364,35 @@ function markHeard(id,u,on){const st=getPl(id);if(on)st.heard[u]=Date.now();else
 function startFresh(id){const st=getPl(id);st.order=shuffle([...st.order]);st.heard={};st.round=(st.round||1)+1;savePl(id,st);render();toast('New shuffle ready.')}
 
 /* ---------- views ---------- */
-let nowPlaying={uri:'',on:false},npT=0,lastCU=0;
+let nowPlaying={uri:'',on:false},npT=0,lastCU=0;const snapAt={};
+async function refreshSnap(id,force){
+  if(!force&&Date.now()-(snapAt[id]||0)<30000)return;snapAt[id]=Date.now();
+  try{
+    let snap;
+    if(id==='liked'){const j=await api('/me/tracks?limit=1');snap=(j.total||0)+'|'+(j.items?.[0]?.added_at||'')}
+    else{const j=await api(`/playlists/${id}?fields=snapshot_id`);snap=j.snapshot_id}
+    const p=playlists.find(x=>x.id===id);if(!p||!snap||p.snap===snap)return;
+    p.snap=snap;LS.set('lists',playlists);
+    if(openId===id&&!busy)render();
+  }catch{}
+}
 async function pollNow(){
   clearTimeout(npT);
   if(!tok||view!=='library'||!openId)return;
   if(document.visibilityState==='visible'){
     try{const j=await api('/me/player/currently-playing');nowPlaying={uri:j?.item?.uri||'',on:!!j?.is_playing}}catch{}
     const sg=document.querySelector('.stage');
-    if(sg){const on=nowPlaying.on&&nowPlaying.uri===sg.dataset.u;sg.classList.toggle('on',on);const t=document.querySelector('.npt');if(t)t.textContent=on?'Now playing':'Up next';document.querySelector('.np')?.classList.toggle('on',on);if(!on&&nowPlaying.on&&Date.now()-lastCU>20000&&getPl(openId)?.meta?.[nowPlaying.uri]){lastCU=Date.now();catchUp()}}
+    if(sg){const on=nowPlaying.on&&nowPlaying.uri===sg.dataset.u;sg.classList.toggle('on',on);const t=document.querySelector('.npt');if(t)t.textContent=on?'Now playing':'Up next';document.querySelector('.np')?.classList.toggle('on',on);
+      if(!on&&nowPlaying.on&&nowPlaying.uri){
+        refreshSnap(openId);
+        const st=getPl(openId);
+        if(st?.meta?.[nowPlaying.uri]){
+          const up=unheard(st),k=up.indexOf(nowPlaying.uri);
+          if(k>0&&k<=3&&!busy){for(const u of up.slice(0,k))st.heard[u]=Date.now();savePl(openId,st);render();return}
+          if(Date.now()-lastCU>20000){lastCU=Date.now();catchUp()}
+        }
+      }
+    }
   }
   npT=setTimeout(pollNow,8000);
 }
@@ -482,6 +503,7 @@ async function renderPlaylist(m){
   $('#mark')&&($('#mark').onclick=()=>markHeard(openId,nx,true));
   $('#chk')&&($('#chk').onclick=()=>checkSpotify(openId));
   if(nx&&!(mt&&mt[4]))fetchArt(openId,nx);
+  refreshSnap(openId);
   pollNow();
   const fr=()=>ask('Start fresh?','This makes a brand-new shuffle and clears what you have heard in this playlist.','Start fresh',()=>startFresh(openId));
   $('#fresh').onclick=fr;$('#fresh2')&&($('#fresh2').onclick=()=>startFresh(openId));
