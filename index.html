@@ -279,12 +279,19 @@ async function ensureMirror(id,name,fresh){
 async function fillMirror(id,up){
   const p=playlists.find(x=>x.id===id);const name=p?.name||'Playlist';
   let mid=await ensureMirror(id,name);
-  try{await api(`/playlists/${mid}/items`,{method:'PUT',body:JSON.stringify({uris:up})})}
-  catch(e){if(e.status!==404&&e.status!==403)throw e;mid=await ensureMirror(id,name,true);await api(`/playlists/${mid}/items`,{method:'PUT',body:JSON.stringify({uris:up})})}
+  const first=up.slice(0,100);
+  try{await api(`/playlists/${mid}/items`,{method:'PUT',body:JSON.stringify({uris:first})})}
+  catch(e){if(e.status!==404&&e.status!==403)throw e;mid=await ensureMirror(id,name,true);await api(`/playlists/${mid}/items`,{method:'PUT',body:JSON.stringify({uris:first})})}
   return mid;
 }
+async function fillRest(mid,up){
+  for(let i=100;i<up.length;i+=100){
+    await api(`/playlists/${mid}/items`,{method:'POST',body:JSON.stringify({uris:up.slice(i,i+100)})});
+    if(up.length>300)toast(`Loading your shuffle into Spotify… ${Math.min(i+100,up.length)} of ${up.length}`);
+  }
+}
 async function play(id){
-  const st=getPl(id);const up=unheard(st).slice(0,100);
+  const st=getPl(id);const up=unheard(st).slice(0,9900);
   if(!up.length)return;
   if(!(tok.s||'').includes('playlist-modify-private')){ask('Reconnect Spotify?','To play your shuffle as a real playlist in Spotify, Side A needs permission to make and update its own playlist. Your progress stays.','Reconnect',login);return}
   try{
@@ -294,12 +301,14 @@ async function play(id){
     const act=devs.find(x=>x.is_active)||devs[0];
     const q='?device_id='+encodeURIComponent(act.id);
     let body={uris:up},where='';
-    try{const mid=await fillMirror(id,up);body={context_uri:'spotify:playlist:'+mid,offset:{position:0}};where=' from your Side A playlist'}catch{}
+    let mid=null;
+    try{mid=await fillMirror(id,up);body={context_uri:'spotify:playlist:'+mid,offset:{position:0}};where=' from your Side A playlist'}catch{body={uris:up.slice(0,100)}}
     try{await api('/me/player/shuffle'+q+'&state=false',{method:'PUT'})}catch{}
     await api('/me/player/play'+q,{method:'PUT',body:JSON.stringify(body)});
     try{await api('/me/player/shuffle'+q+'&state=false',{method:'PUT'})}catch{}
     LS.set('active',{id,at:Date.now()-5000});
     toast('Playing on '+act.name+where+'. Songs get marked heard as you listen.');
+    if(mid&&up.length>100){try{await fillRest(mid,up);toast('All '+up.length+' songs are in your Side A playlist.')}catch{toast('Spotify stopped part way through loading the playlist. Tap Play in order again to finish.')}}
   }catch(e){
     if(e.status===403)toast('Spotify only lets apps start playback for Premium accounts. Use "Open in Spotify" instead.');
     else if(e.status===404)toast('No active Spotify device. Open Spotify, play anything for a second, then try again.');
@@ -545,7 +554,7 @@ function renderHelp(m){
   <p><b>Android</b></p><ol class="steps"><li>Open this page in Chrome.</li><li>Tap the ⋮ menu, then <b>Add to Home screen</b> or <b>Install app</b>.</li><li>Open it from the new icon and connect Spotify.</li></ol></div>
   <div class="card"><h3>How it works</h3><ol class="steps">
   <li>Each playlist gets one shuffled order that stays put.</li>
-  <li><b>Play in order</b> fills a private playlist in your Spotify called "Side A · <i>playlist name</i>" with your next 100 unheard songs, in order, and plays it with Spotify's shuffle switched off. Tap it again any time to refill it from where you are. This part needs Premium.</li>
+  <li><b>Play in order</b> fills a private playlist in your Spotify called "Side A · <i>playlist name</i>" with all your unheard songs, in order, and plays it with Spotify's shuffle switched off. Tap it again any time to refill it from where you are. This part needs Premium.</li>
   <li>Songs you finish (about 30 seconds or more) get marked heard. You can also mark or undo by hand.</li>
   <li>When every song is heard, start fresh for a new round.</li></ol></div>
   <div class="card"><h3>Sharing with friends</h3><p class="muted">Send them this page's address. Each person makes their own free Spotify app (the steps on the first screen) and pastes in their own Client ID, so Spotify's 5-user limit doesn't apply to the group. They need Premium for that step, and the redirect URI they add is this same address:</p><code>${esc(REDIRECT)}</code></div>
