@@ -76,6 +76,23 @@ nav button[aria-current=page]{color:var(--dark);background:var(--sun)}
 .lbl img{width:100%;height:100%;object-fit:cover}
 .lbl b{font-size:28px;font-weight:900;font-stretch:125%;color:var(--dark)}
 @keyframes spin{to{transform:rotate(360deg)}}
+.stage{position:relative;width:min(82vw,330px);aspect-ratio:1.34;margin:0 auto}
+.sleeve{position:absolute;left:0;top:0;height:100%;aspect-ratio:1;border-radius:16px;overflow:hidden;z-index:2;background:#2a1a38;box-shadow:0 18px 40px rgba(70,0,25,.45)}
+.sleeve>img,.sleeve>span{width:100%;height:100%;object-fit:cover;display:grid;place-items:center}
+.sleeve>b{display:grid;place-items:center;height:100%;font-size:64px;font-weight:900;color:#fff1e4}
+.rec2{position:absolute;top:4%;left:0;height:92%;aspect-ratio:1;border-radius:50%;z-index:1;transform:translateX(12%);transition:transform .7s cubic-bezier(.2,.8,.2,1);box-shadow:0 12px 30px rgba(70,0,25,.4)}
+.rec2::after{content:"";position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 20deg,transparent 0 6%,rgba(255,255,255,.16) 11%,transparent 17% 56%,rgba(255,255,255,.12) 61%,transparent 67%);pointer-events:none}
+.rec2 .disc{animation-play-state:paused}
+.stage.on .rec2{transform:translateX(34%)}
+.stage.on .rec2 .disc{animation-play-state:running;animation-duration:3.2s}
+.rec2 .lbl{width:36%}
+.np{display:inline-flex;align-items:center;gap:6px}
+.eq{display:none;align-items:flex-end;gap:2px;height:12px}
+.np.on .eq{display:inline-flex}
+.eq i{width:3px;background:var(--dark);border-radius:2px;animation:eq .9s ease-in-out infinite}
+.eq i:nth-child(2){animation-delay:-.3s}.eq i:nth-child(3){animation-delay:-.6s}
+@keyframes eq{0%,100%{height:3px}50%{height:12px}}
+ol.up li .th{width:44px;height:44px;border-radius:8px;object-fit:cover;flex:none}
 .deck .k{font-size:14px;font-weight:700;opacity:.72}
 .deck h2{font-size:clamp(30px,8vw,48px);margin:6px 0 4px;overflow-wrap:anywhere}
 .deck .art{margin:0 0 16px;font-weight:700;font-size:17px}
@@ -213,19 +230,19 @@ const savePl=(id,st)=>LS.set('pl.'+id,st);
 async function syncPl(id,force,onCount){
   const p=playlists.find(x=>x.id===id);
   let st=getPl(id);
-  if(st&&!force&&p&&st.snap===p.snap)return st;
+  if(st&&!force&&p&&st.snap===p.snap&&st.v===2)return st;
   let url=id==='liked'?'/me/tracks?limit=50':`/playlists/${id}/items?limit=100&additional_types=track`,raw=[];
   while(url){
     const j=await api(url);
     for(const e of j.items||[]){
       const t=e.item||e.track;
       if(!t||!t.uri||!t.uri.startsWith('spotify:track:'))continue;
-      raw.push({u:t.uri,n:t.name,a:(t.artists||[]).map(x=>x.name).join(', '),d:e.added_at||'',ms:t.duration_ms||0});
+      raw.push({u:t.uri,n:t.name,a:(t.artists||[]).map(x=>x.name).join(', '),d:e.added_at||'',ms:t.duration_ms||0,img:((t.album?.images||[])[1]||(t.album?.images||[])[0]||{}).url||''});
     }
     url=j.next;onCount&&onCount(raw.length);
   }
   st=st||{order:[],heard:{},round:1};
-  const meta={};for(const r of raw)meta[r.u]=[r.n,r.a,r.d,r.ms];
+  const meta={};for(const r of raw)meta[r.u]=[r.n,r.a,r.d,r.ms,r.img];
   const have=new Set(Object.keys(meta));
   let order=st.order.filter(u=>have.has(u));
   for(const u in st.heard)if(!have.has(u))delete st.heard[u];
@@ -243,7 +260,7 @@ async function syncPl(id,force,onCount){
   const dups=[];
   for(const u in byUri)if(byUri[u]>1)dups.push({kind:'same',us:[u],c:byUri[u]});
   for(const k in byName)if(byName[k].size>1)dups.push({kind:'version',us:[...byName[k]]});
-  Object.assign(st,{order,meta,snap:p?.snap,dups,synced:Date.now()});
+  Object.assign(st,{order,meta,snap:p?.snap,dups,synced:Date.now(),v:2});
   savePl(id,st);return st;
 }
 const unheard=st=>st.order.filter(u=>!st.heard[u]);
@@ -344,6 +361,25 @@ function markHeard(id,u,on){const st=getPl(id);if(on)st.heard[u]=Date.now();else
 function startFresh(id){const st=getPl(id);st.order=shuffle([...st.order]);st.heard={};st.round=(st.round||1)+1;savePl(id,st);render();toast('New shuffle ready.')}
 
 /* ---------- views ---------- */
+let nowPlaying={uri:'',on:false},npT=0,lastCU=0;
+async function pollNow(){
+  clearTimeout(npT);
+  if(!tok||view!=='library'||!openId)return;
+  if(document.visibilityState==='visible'){
+    try{const j=await api('/me/player/currently-playing');nowPlaying={uri:j?.item?.uri||'',on:!!j?.is_playing}}catch{}
+    const sg=document.querySelector('.stage');
+    if(sg){const on=nowPlaying.on&&nowPlaying.uri===sg.dataset.u;sg.classList.toggle('on',on);const t=document.querySelector('.npt');if(t)t.textContent=on?'Now playing':'Up next';document.querySelector('.np')?.classList.toggle('on',on);if(!on&&nowPlaying.on&&Date.now()-lastCU>20000&&getPl(openId)?.meta?.[nowPlaying.uri]){lastCU=Date.now();catchUp()}}
+  }
+  npT=setTimeout(pollNow,8000);
+}
+async function fetchArt(id,u){
+  try{
+    const j=await api('/tracks/'+u.split(':')[2]);
+    const im=((j.album?.images||[])[1]||(j.album?.images||[])[0]||{}).url;if(!im)return;
+    const st=getPl(id);if(!st?.meta?.[u])return;st.meta[u][4]=im;savePl(id,st);
+    if(openId===id&&!busy)render();
+  }catch{}
+}
 function setView(v){view=v;openId=null;render();scrollTo(0,0)}
 function render(){
   const m=$('#main'),nav=$('#nav');
@@ -406,7 +442,7 @@ async function renderLibrary(m){
 async function renderPlaylist(m){
   const p=playlists.find(x=>x.id===openId)||{name:'Playlist',id:openId};
   let st=getPl(openId);
-  const stale=!st||st.snap!==p.snap;
+  const stale=!st||st.snap!==p.snap||st.v!==2;
   if(stale){
     m.innerHTML=`<button class="ghost" id="back">← Library</button><h2 style="margin-top:16px">${esc(p.name)}</h2><p class="muted" id="sm">Reading songs…</p>`;
     $('#back').onclick=()=>setView('library');
@@ -418,13 +454,15 @@ async function renderPlaylist(m){
   const up=unheard(st),total=st.order.length,heardN=total-up.length,pct=total?heardN/total*100:0;
   const nx=up[0],mt=nx?st.meta[nx]:null;
   const heardList=st.order.filter(u=>st.heard[u]).sort((a,b)=>st.heard[b]-st.heard[a]);
-  const li=(u,i,btn)=>{const t=st.meta[u]||['?',''];return `<li><span class="n">${i}</span><span class="t"><b>${esc(t[0])}</b><span class="muted small">${esc(t[1])}</span></span>${btn}</li>`};
+  const li=(u,i,btn)=>{const t=st.meta[u]||['?',''];return `<li><span class="n">${i}</span>${t[4]?`<img class="th" src="${esc(t[4])}" alt="" loading="lazy">`:''}<span class="t"><b>${esc(t[0])}</b><span class="muted small">${esc(t[1])}</span></span>${btn}</li>`};
   const label=p.img?`<img src="${esc(p.img)}" alt="">`:p.liked?`<span style="display:grid;place-items:center;width:100%;height:100%;background:linear-gradient(135deg,#5b2bb8,#ff6450)">${HEART}</span>`:'<b>A</b>';
   const rec=`<div class="rec" aria-hidden="true"><div class="disc"><div class="lbl">${label}</div></div></div>`;
+  const art=mt&&mt[4]?`<img src="${esc(mt[4])}" alt="">`:label;
+  const stage=nx?`<div class="stage${nowPlaying.uri===nx&&nowPlaying.on?' on':''}" data-u="${esc(nx)}" aria-hidden="true"><div class="rec2"><div class="disc"><div class="lbl">${art}</div></div></div><div class="sleeve">${art}</div></div>`:'';
   const prog=`<div class="bar"><i style="width:${pct}%"></i></div><div class="pk"><span>${heardN} heard</span><span>${up.length} to go</span></div>`;
   m.innerHTML=`<div class="top"><button class="ghost" id="back">← Library</button><span class="chip">Round ${st.round||1}</span></div>
-  ${nx?`<section class="deck">${rec}<div>
-    <div class="k">${esc(p.name)} · song ${heardN+1} of ${total}</div>
+  ${nx?`<section class="deck">${stage}<div>
+    <div class="k"><span class="np${nowPlaying.uri===nx&&nowPlaying.on?' on':''}"><span class="eq"><i></i><i></i><i></i></span><span class="npt">${nowPlaying.uri===nx&&nowPlaying.on?'Now playing':'Up next'}</span></span> · ${esc(p.name)} · song ${heardN+1} of ${total}</div>
     <h2>${esc(mt[0])}</h2><p class="art">${esc(mt[1])}</p>
     ${prog}
     <div class="row"><button id="play">▶&nbsp; Play in order</button><a class="btn" href="${trackLink(nx)}" target="_blank" rel="noopener">Open in Spotify</a><button class="ghost" id="mark">Mark heard</button><button class="ghost" id="chk">Check Spotify</button></div>
@@ -440,6 +478,8 @@ async function renderPlaylist(m){
   $('#play')&&($('#play').onclick=()=>play(openId));
   $('#mark')&&($('#mark').onclick=()=>markHeard(openId,nx,true));
   $('#chk')&&($('#chk').onclick=()=>checkSpotify(openId));
+  if(nx&&!(mt&&mt[4]))fetchArt(openId,nx);
+  pollNow();
   const fr=()=>ask('Start fresh?','This makes a brand-new shuffle and clears what you have heard in this playlist.','Start fresh',()=>startFresh(openId));
   $('#fresh').onclick=fr;$('#fresh2')&&($('#fresh2').onclick=()=>startFresh(openId));
   $('#sync').onclick=async()=>{$('#sync').textContent='Checking…';busy=true;try{await loadLists();await syncPl(openId,true);toast('Up to date.')}catch(e){toast(e.message)}busy=false;render()};
