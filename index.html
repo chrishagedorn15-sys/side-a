@@ -84,8 +84,11 @@ nav button[aria-current=page]{color:var(--dark);background:var(--sun)}
 .rec2::after{content:"";position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 20deg,transparent 0 6%,rgba(255,255,255,.16) 11%,transparent 17% 56%,rgba(255,255,255,.12) 61%,transparent 67%);pointer-events:none}
 .rec2 .disc{animation-play-state:paused}
 .stage.on .rec2{transform:translateX(34%)}
-.stage.on .rec2 .disc{animation-play-state:running;animation-duration:3.2s}
-.rec2 .lbl{width:36%}
+.stage.on .rec2 .disc{animation-play-state:running;animation-duration:2.4s}
+.rec2 .disc{background:conic-gradient(from 0deg,rgba(255,255,255,.22) 0 3deg,transparent 3deg 118deg,rgba(255,255,255,.12) 118deg 123deg,transparent 123deg 236deg,rgba(255,170,140,.2) 236deg 239deg,transparent 239deg),radial-gradient(circle,transparent 0 59%,rgba(255,255,255,.1) 59.5% 60.5%,transparent 61% 79%,rgba(255,255,255,.1) 79.5% 80.5%,transparent 81%),repeating-radial-gradient(circle at 50% 50%,#121014 0 2px,#1e1b22 2.6px 4px)}
+.rec2 .lbl{width:42%;position:relative}
+.rec2 .lbl::before{content:"";position:absolute;top:7%;left:50%;width:12%;aspect-ratio:1;margin-left:-6%;border-radius:50%;background:#fff1e4;box-shadow:0 0 0 2px rgba(26,10,16,.5);z-index:1}
+.rec2 .lbl::after{content:"";position:absolute;top:50%;left:50%;width:9%;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:#1a0a10;box-shadow:0 0 0 3px #fff1e4}
 .np{display:inline-flex;align-items:center;gap:6px}
 .eq{display:none;align-items:flex-end;gap:2px;height:12px}
 .np.on .eq{display:inline-flex}
