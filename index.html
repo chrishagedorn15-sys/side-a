@@ -499,7 +499,7 @@ async function renderPlaylist(m){
     <div class="k"><span class="np${nowPlaying.uri===nx&&nowPlaying.on?' on':''}"><span class="eq"><i></i><i></i><i></i></span><span class="npt">${nowPlaying.uri===nx&&nowPlaying.on?'Now playing':'Up next'}</span></span> · ${esc(p.name)} · song ${heardN+1} of ${total}</div>
     <h2>${esc(mt[0])}</h2><p class="art">${esc(mt[1])}</p>
     ${prog}
-    <div class="row"><button id="play">▶&nbsp; Play in order</button><a class="btn" href="${trackLink(nx)}" target="_blank" rel="noopener">Open in Spotify</a><button class="ghost" id="mark">Mark heard</button><button class="ghost" id="chk">Check Spotify</button></div>
+    <div class="row"><button id="play">▶&nbsp; Play in order</button><a class="btn" id="openSp" href="${trackLink(nx)}" target="_blank" rel="noopener">Open in Spotify</a><button class="ghost" id="mark">Mark heard</button><button class="ghost" id="chk">Check Spotify</button></div>
   </div></section>
   <div id="chkOut"></div>
   <div class="card"><h3>Coming up</h3>
@@ -512,6 +512,19 @@ async function renderPlaylist(m){
   $('#play')&&($('#play').onclick=()=>play(openId));
   $('#mark')&&($('#mark').onclick=()=>markHeard(openId,nx,true));
   $('#chk')&&($('#chk').onclick=()=>checkSpotify(openId));
+  $('#openSp')&&($('#openSp').onclick=async e=>{
+    if(!(tok.s||'').includes('playlist-modify-private'))return;
+    e.preventDefault();const a=e.currentTarget;a.textContent='Opening…';
+    const id=openId,up=unheard(getPl(id)).slice(0,9900);
+    try{
+      const mid=await fillMirror(id,up);
+      LS.set('active',{id,at:Date.now()-5000});LS.set('lastOpen',id);
+      if(up.length>100)fillRest(mid,up).catch(()=>{});
+      toast('Opening your Side A playlist. In Spotify, make sure shuffle is off and start from the top.');
+      setTimeout(()=>{location.href='https://open.spotify.com/playlist/'+mid},600);
+    }catch{location.href=a.href}
+    finally{setTimeout(()=>{a.textContent='Open in Spotify'},3000)}
+  });
   if(nx&&!(mt&&mt[4]))fetchArt(openId,nx);
   refreshSnap(openId);
   pollNow();
