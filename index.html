@@ -519,8 +519,8 @@ async function renderPlaylist(m){
     try{
       const mid=await fillMirror(id,up);
       LS.set('active',{id,at:Date.now()-5000});LS.set('lastOpen',id);
-      if(up.length>100)fillRest(mid,up).catch(()=>{});
-      toast('Opening your Side A playlist. In Spotify, make sure shuffle is off and start from the top.');
+      if(up.length>100){try{await fillRest(mid,up)}catch{}}
+      toast('Opening your Side A playlist. In Spotify, turn shuffle off and play from the top.');
       setTimeout(()=>{location.href='https://open.spotify.com/playlist/'+mid},600);
     }catch{location.href=a.href}
     finally{setTimeout(()=>{a.textContent='Open in Spotify'},3000)}
