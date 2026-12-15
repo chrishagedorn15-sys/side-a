@@ -1,0 +1,15 @@
+{
+  "name": "Side A",
+  "short_name": "Side A",
+  "description": "A fixed shuffle for each Spotify playlist that picks up at your next unheard song.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#1b1226",
+  "theme_color": "#1b1226",
+  "icons": [
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}
