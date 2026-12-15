@@ -302,7 +302,7 @@ async function play(id){
     const q='?device_id='+encodeURIComponent(act.id);
     let body={uris:up},where='';
     let mid=null;
-    try{mid=await fillMirror(id,up);body={context_uri:'spotify:playlist:'+mid,offset:{position:0}};where=' from your Side A playlist'}catch{body={uris:up.slice(0,100)}}
+    try{mid=await fillMirror(id,up);body={context_uri:'spotify:playlist:'+mid,offset:{position:0}};where=' from your Side A playlist'}catch(e){body={uris:up.slice(0,100)};where=' as a song list. Spotify would not let Side A make a playlist for this account ('+(e.status||'error')+(e.status===403?': only the owner of the Spotify app can, so set up your own Client ID from Help':'')+')'}
     try{await api('/me/player/shuffle'+q+'&state=false',{method:'PUT'})}catch{}
     await api('/me/player/play'+q,{method:'PUT',body:JSON.stringify(body)});
     try{await api('/me/player/shuffle'+q+'&state=false',{method:'PUT'})}catch{}
