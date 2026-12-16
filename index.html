@@ -235,21 +235,28 @@ async function loadLists(){
 const getPl=id=>LS.get('pl.'+id,null);
 const savePl=(id,st)=>LS.set('pl.'+id,st);
 
+async function fetchAll(base,limit,onCount){
+  const sep=base.includes('?')?'&':'?',page=o=>api(`${base}${sep}limit=${limit}&offset=${o}`);
+  const first=await page(0),total=first.total||0,offs=[];
+  for(let o=limit;o<total;o+=limit)offs.push(o);
+  let got=(first.items||[]).length;onCount&&onCount(got);
+  const res=new Array(offs.length);let i=0;
+  const worker=async()=>{while(i<offs.length){const k=i++;res[k]=await page(offs[k]);got+=(res[k].items||[]).length;onCount&&onCount(got)}};
+  await Promise.all(Array.from({length:Math.min(6,offs.length)},worker));
+  return [first,...res].flatMap(x=>x?.items||[]);
+}
+const bgSync={};
 async function syncPl(id,force,onCount){
   const p=playlists.find(x=>x.id===id);
   let st=getPl(id);
   if(st&&!force&&p&&st.snap===p.snap&&st.v===2)return st;
-  let url=id==='liked'?'/me/tracks?limit=50':`/playlists/${id}/items?limit=100&additional_types=track`,raw=[];
-  while(url){
-    const j=await api(url);
-    for(const e of j.items||[]){
-      const t=e.item||e.track;
-      if(!t||!t.uri||!t.uri.startsWith('spotify:track:'))continue;
-      raw.push({u:t.uri,n:t.name,a:(t.artists||[]).map(x=>x.name).join(', '),d:e.added_at||'',ms:t.duration_ms||0,img:((t.album?.images||[])[1]||(t.album?.images||[])[0]||{}).url||''});
-    }
-    url=j.next;onCount&&onCount(raw.length);
+  const items=id==='liked'?await fetchAll('/me/tracks',50,onCount):await fetchAll(`/playlists/${id}/items?additional_types=track`,100,onCount),raw=[];
+  for(const e of items){
+    const t=e?.item||e?.track;
+    if(!t||!t.uri||!t.uri.startsWith('spotify:track:'))continue;
+    raw.push({u:t.uri,n:t.name,a:(t.artists||[]).map(x=>x.name).join(', '),d:e.added_at||'',ms:t.duration_ms||0,img:((t.album?.images||[])[1]||(t.album?.images||[])[0]||{}).url||''});
   }
-  st=st||{order:[],heard:{},round:1};
+  st=getPl(id)||{order:[],heard:{},round:1};
   const meta={};for(const r of raw)meta[r.u]=[r.n,r.a,r.d,r.ms,r.img];
   const have=new Set(Object.keys(meta));
   let order=st.order.filter(u=>have.has(u));
@@ -553,7 +560,9 @@ async function renderPlaylist(m){
   const p=playlists.find(x=>x.id===openId)||{name:'Playlist',id:openId};
   let st=getPl(openId);
   const stale=!st||st.snap!==p.snap||st.v!==2;
-  if(stale){
+  if(stale&&st?.order?.length&&st.v===2){
+    if(!bgSync[openId]){const id=openId;bgSync[id]=1;syncPl(id,false).then(()=>{delete bgSync[id];if(openId===id&&!busy)render()}).catch(()=>{delete bgSync[id];if(openId===id&&!busy)render()})}
+  }else if(stale){
     m.innerHTML=`<button class="ghost" id="back">← Library</button><h2 style="margin-top:16px">${esc(p.name)}</h2><p class="muted" id="sm">Reading songs…</p>`;
     $('#back').onclick=()=>setView('library');
     busy=true;
@@ -570,7 +579,7 @@ async function renderPlaylist(m){
   const art=mt&&mt[4]?`<img src="${esc(mt[4])}" alt="">`:label;
   const stage=nx?`<div class="stage${nowPlaying.uri===nx&&nowPlaying.on?' on':''}" data-u="${esc(nx)}" aria-hidden="true"><div class="rec2"><div class="disc"><div class="lbl">${art}</div></div></div><div class="sleeve">${art}</div></div>`:'';
   const prog=`<div class="bar"><i style="width:${pct}%"></i></div><div class="pk"><span>${heardN} heard</span><span>${up.length} to go</span></div>`;
-  m.innerHTML=`<div class="top"><button class="ghost" id="back">← Library</button><span class="chip">Round ${st.round||1}</span></div>
+  m.innerHTML=`<div class="top"><button class="ghost" id="back">← Library</button><span class="chip">${bgSync[openId]?'Updating…':'Round '+(st.round||1)}</span></div>
   ${(()=>{const lj=LS.get('lastJump',null);return lj&&lj.id===openId&&Date.now()-lj.at<3600e3&&lj.uris.length?`<div class="card row" style="justify-content:space-between"><span class="small">Picked up at <b>${esc((st.meta[lj.to]||['that song'])[0])}</b> and marked the ${lj.uris.length} song${lj.uris.length>1?'s':''} you skipped as heard.</span><button class="ghost" id="undoJ">Undo</button></div>`:''})()}
   ${nx?`<section class="deck">${stage}<div>
     <div class="k"><span class="np${nowPlaying.uri===nx&&nowPlaying.on?' on':''}"><span class="eq"><i></i><i></i><i></i></span><span class="npt">${nowPlaying.uri===nx&&nowPlaying.on?'Now playing':'Up next'}</span></span> · ${esc(p.name)} · song ${heardN+1} of ${total}</div>
