@@ -476,6 +476,7 @@ async function prevSong(id){
   setTimeout(pollNow,900);
 }
 async function skipSong(id,nx){
+  if(getPl(id)?.heard?.[nx]){try{if(isFromHere(id))await api('/me/player/next',{method:'POST'})}catch(e){playerErr(e)}setTimeout(pollNow,900);return}
   try{
     if(isFromHere(id)&&nowPlaying.on){await api('/me/player/next',{method:'POST'})}
     markHeard(id,nx,true);
@@ -491,7 +492,8 @@ async function pollNow(){
     const sg=document.querySelector('.stage');
     setPP(nowPlaying.on&&isFromHere(openId));
     if(nowPlaying.uri&&isFromHere(openId)){const ls=LS.get('lastSeen',{});ls[openId]={u:nowPlaying.uri,at:Date.now()};LS.set('lastSeen',ls)}
-    if(sg){const on=nowPlaying.on&&nowPlaying.uri===sg.dataset.u;sg.classList.toggle('on',on);const t=document.querySelector('.npt');if(t)t.textContent=on?'Now playing':'Up next';document.querySelector('.np')?.classList.toggle('on',on);
+    if(sg&&nowPlaying.uri&&nowPlaying.uri!==sg.dataset.u&&isFromHere(openId)&&!busy){const st1=getPl(openId);if(st1?.meta?.[nowPlaying.uri]&&(st1.heard[nowPlaying.uri]||unheard(st1)[0]===nowPlaying.uri)){render();return}}
+    if(sg){const on=nowPlaying.on&&nowPlaying.uri===sg.dataset.u;sg.classList.toggle('on',on);const t=document.querySelector('.npt');if(t)t.textContent=on?'Now playing':(nowPlaying.uri===sg.dataset.u?'Paused':'Up next');document.querySelector('.np')?.classList.toggle('on',on);
       if(!on&&nowPlaying.on&&nowPlaying.uri){
         refreshSnap(openId);
         const st=getPl(openId);
@@ -588,7 +590,12 @@ async function renderPlaylist(m){
     if(openId!==p.id)return;
   }
   const up=unheard(st),total=st.order.length,heardN=total-up.length,pct=total?heardN/total*100:0;
-  const nx=up[0],mt=nx?st.meta[nx]:null;
+  const nx0=up[0];
+  const onCur=nowPlaying.uri&&st.meta[nowPlaying.uri]&&isFromHere(openId)&&(nowPlaying.uri===nx0||st.heard[nowPlaying.uri]);
+  const nx=onCur?nowPlaying.uri:nx0,mt=nx?st.meta[nx]:null;
+  const after=nx&&nx!==nx0?nx0:up[1];
+  const pos=nx?st.order.indexOf(nx)+1:0;
+  const stateTxt=nx&&nowPlaying.uri===nx?(nowPlaying.on?'Now playing':'Paused'):'Up next';
   const heardList=st.order.filter(u=>st.heard[u]).sort((a,b)=>st.heard[b]-st.heard[a]);
   const li=(u,i,btn)=>{const t=st.meta[u]||['?',''];return `<li><span class="n">${i}</span>${t[4]?`<img class="th" src="${esc(t[4])}" alt="" loading="lazy">`:''}<span class="t"><b>${esc(t[0])}</b><span class="muted small">${esc(t[1])}</span></span>${btn}</li>`};
   const label=p.img?`<img src="${esc(p.img)}" alt="">`:p.liked?`<span style="display:grid;place-items:center;width:100%;height:100%;background:linear-gradient(135deg,#5b2bb8,#ff6450)">${HEART}</span>`:'<b>A</b>';
@@ -599,8 +606,9 @@ async function renderPlaylist(m){
   m.innerHTML=`<div class="top"><button class="ghost" id="back">← Library</button><span class="chip">${bgSync[openId]?'Updating…':'Round '+(st.round||1)}</span></div>
   ${(()=>{const lj=LS.get('lastJump',null);return lj&&lj.id===openId&&Date.now()-lj.at<3600e3&&lj.uris.length?`<div class="card row" style="justify-content:space-between"><span class="small">Picked up at <b>${esc((st.meta[lj.to]||['that song'])[0])}</b> and marked the ${lj.uris.length} song${lj.uris.length>1?'s':''} you skipped as heard.</span><button class="ghost" id="undoJ">Undo</button></div>`:''})()}
   ${nx?`<section class="deck">${stage}<div>
-    <div class="k"><span class="np${nowPlaying.uri===nx&&nowPlaying.on?' on':''}"><span class="eq"><i></i><i></i><i></i></span><span class="npt">${nowPlaying.uri===nx&&nowPlaying.on?'Now playing':'Up next'}</span></span> · ${esc(p.name)} · song ${heardN+1} of ${total}</div>
+    <div class="k"><span class="np${nowPlaying.uri===nx&&nowPlaying.on?' on':''}"><span class="eq"><i></i><i></i><i></i></span><span class="npt">${stateTxt}</span></span> · ${esc(p.name)} · song ${pos} of ${total}</div>
     <h2>${esc(mt[0])}</h2><p class="art">${esc(mt[1])}</p>
+    ${after&&st.meta[after]?`<p class="small" style="margin:-8px 0 14px;font-weight:700;opacity:.75">Then: ${esc(st.meta[after][0])} · ${esc(st.meta[after][1])}</p>`:''}
     ${prog}
     <div class="ctl"><button class="rd" id="prv" aria-label="Previous">${IC.prev}</button><button class="rd big" id="pp" aria-label="${nowPlaying.on&&isFromHere(openId)?'Pause':'Play'}">${nowPlaying.on&&isFromHere(openId)?IC.pause:IC.play}</button><button class="rd" id="skp" aria-label="Skip">${IC.skip}</button></div>
     <div class="row"><button id="play">▶&nbsp; Play in order</button><a class="btn" id="openSp" href="${trackLink(nx)}" target="_blank" rel="noopener">Open in Spotify</a><button class="ghost" id="newsh">New shuffle</button><button class="ghost" id="chk">Check Spotify</button></div>
