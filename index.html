@@ -143,6 +143,8 @@ const LS={
 };
 const REDIRECT=location.origin+location.pathname.replace(/index\.html$/,'');
 const SCOPES='playlist-read-private playlist-read-collaborative user-read-playback-state user-modify-playback-state user-read-recently-played user-library-read playlist-modify-private playlist-modify-public';
+const MIRROR_PREFIX='Side A · ';
+const MAX_FILL=9900; // a Spotify playlist holds at most 10,000 songs
 let cfg=LS.get('cfg',{});
 let tok=LS.get('tok',null);
 let playlists=LS.get('lists',[]);
@@ -171,11 +173,12 @@ async function login(){
   const p=new URLSearchParams({response_type:'code',client_id:cfg.clientId,scope:SCOPES,code_challenge_method:'S256',code_challenge:ch,redirect_uri:REDIRECT,state});
   location.href='https://accounts.spotify.com/authorize?'+p;
 }
+// Returns the token, false if Spotify refused it (sign in again), or null if Spotify couldn't be reached.
 async function tokenReq(body){
   try{
     const res=await fetch('https://accounts.spotify.com/api/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(body)});
+    if(!res.ok)return res.status===400||res.status===401?false:null;
     const j=await res.json();
-    if(!res.ok)return null;
     tok={a:j.access_token,r:j.refresh_token||tok?.r,s:j.scope||tok?.s||'',exp:Date.now()+(j.expires_in-60)*1000};
     LS.set('tok',tok);return tok;
   }catch{return null}
@@ -198,13 +201,14 @@ async function access(){
   if(Date.now()<tok.exp)return tok.a;
   if(!refreshing)refreshing=tokenReq({grant_type:'refresh_token',refresh_token:tok.r,client_id:cfg.clientId}).finally(()=>{refreshing=null});
   const t=await refreshing;
-  if(!t){if(tok)signOut(true);throw Object.assign(new Error('Signed out'),{status:401})}
+  if(t===false){if(tok)signOut(true);throw Object.assign(new Error('Signed out'),{status:401})}
+  if(!t)throw Object.assign(new Error('Could not reach Spotify. Check your connection and try again.'),{status:0});
   return t.a;
 }
 async function api(path,opt={},retry=1){
   const url=path.startsWith('http')?path:'https://api.spotify.com/v1'+path;
   const res=await fetch(url,{...opt,headers:{Authorization:'Bearer '+await access(),...(opt.body?{'Content-Type':'application/json'}:{})}});
-  if(res.status===401&&retry){tok.exp=0;return api(path,opt,retry-1)}
+  if(res.status===401&&retry&&tok){tok.exp=0;return api(path,opt,retry-1)}
   if(res.status===429&&retry){const s=+res.headers.get('Retry-After')||5;if(s<=30){await sleep(s*1000);return api(path,opt,retry-1)}}
   if(res.status===204||res.status===202)return null;
   let j=null;try{j=await res.json()}catch{}
@@ -213,14 +217,14 @@ async function api(path,opt={},retry=1){
 }
 
 /* ---------- data ---------- */
-async function loadMe(){try{const j=await api('/me');me={name:j.display_name||j.id};LS.set('me',me);const prev=LS.get('acct',null);if(prev&&prev!==j.id){LS.del('mirror');LS.del('pl.liked');LS.del('lists');LS.del('lastOpen');playlists=[];render()}LS.set('acct',j.id)}catch{}}
+async function loadMe(){try{const j=await api('/me');me={name:j.display_name||j.id};LS.set('me',me);const prev=LS.get('acct',null);if(prev&&prev!==j.id){for(const k of ['mirror','pl.liked','lists','lastOpen','lastSeen','lastJump','noJump','active'])LS.del(k);playlists=[];openId=null;render()}LS.set('acct',j.id)}catch{}}
 async function loadLists(){
   let url='/me/playlists?limit=50',out=[];
+  const mirrors=Object.values(LS.get('mirror',{}));
   while(url){
     const j=await api(url);
-    const mirrors=Object.values(LS.get('mirror',{}));
     for(const p of j.items||[]){
-      if(!p||mirrors.includes(p.id)||String(p.name).startsWith('Side A · '))continue;
+      if(!p||mirrors.includes(p.id)||String(p.name).startsWith(MIRROR_PREFIX))continue;
       const imgs=p.images||[];
       out.push({id:p.id,name:p.name,img:imgs.length?imgs[imgs.length>1?1:0].url:'',n:p.items?.total??p.tracks?.total??0,snap:p.snapshot_id,owner:p.owner?.display_name||''});
     }
@@ -288,7 +292,6 @@ function resolveUri(st,t){
 }
 
 /* ---------- listening ---------- */
-const MIRROR_PREFIX='Side A · ';
 async function ensureMirror(id,name,fresh){
   const map=LS.get('mirror',{});
   if(map[id]&&!fresh)return map[id];
@@ -332,7 +335,7 @@ async function syncPlace(id){
 }
 async function play(id){
   await syncPlace(id);
-  const st=getPl(id);const up=unheard(st).slice(0,9900);render();
+  const st=getPl(id);const up=unheard(st).slice(0,MAX_FILL);render();
   if(!up.length)return;
   if(!(tok.s||'').includes('playlist-modify-private')){ask('Reconnect Spotify?','To play your shuffle as a real playlist in Spotify, Side A needs permission to make and update its own playlist. Your progress stays.','Reconnect',login);return}
   try{
@@ -426,7 +429,12 @@ function undoJump(){
   const st=getPl(lj.id);if(st){for(const u of lj.uris)delete st.heard[u];savePl(lj.id,st)}
   LS.set('noJump',{id:lj.id,to:lj.to,at:Date.now()});LS.del('lastJump');render();toast('Undone. Those songs are back in your shuffle.');
 }
-function markHeard(id,u,on){const st=getPl(id);if(on)st.heard[u]=Date.now();else delete st.heard[u];savePl(id,st);render()}
+function markHeard(id,u,on){
+  const st=getPl(id);if(on)st.heard[u]=Date.now();else delete st.heard[u];savePl(id,st);
+  // Un-hearing a song puts it ahead of the last song seen playing. Block the jump that would mark it heard again.
+  const seen=LS.get('lastSeen',{})[id];if(!on&&seen)LS.set('noJump',{id,to:seen.u,at:Date.now()});
+  render();
+}
 async function newShuffle(id){
   const wasPlaying=nowPlaying.on&&isFromHere(id);
   const st=getPl(id);st.order=shuffle([...st.order]);st.heard={};st.round=(st.round||1)+1;savePl(id,st);
@@ -437,14 +445,13 @@ async function newShuffle(id){
   try{
     LS.del('fill.'+id);const map=LS.get('mirror',{}),old=map[id];
     if(old){try{await api(`/playlists/${old}/followers`,{method:'DELETE'})}catch{}delete map[id];LS.set('mirror',map)}
-    const up=unheard(getPl(id));
+    const up=unheard(getPl(id)).slice(0,MAX_FILL);
     if(wasPlaying){await play(id);return}
-    LS.del('fill.'+id);const mid=await fillMirror(id,up);
+    const mid=await fillMirror(id,up);
     if(up.length>100)await fillRest(mid,up);recordFill(id,mid,up,true);
     toast('New shuffle ready, and your Side A playlist has been rebuilt.');
   }catch(e){toast('New shuffle is ready, but Spotify would not rebuild the playlist: '+e.message)}
 }
-function startFresh(id){const st=getPl(id);st.order=shuffle([...st.order]);st.heard={};st.round=(st.round||1)+1;savePl(id,st);render();toast('New shuffle ready.')}
 
 /* ---------- views ---------- */
 let nowPlaying={uri:'',on:false},npT=0,lastCU=0;const snapAt={};
@@ -580,7 +587,7 @@ async function renderLibrary(m){
   <div id="list" class="lib">${rows||'<p class="muted">Loading your playlists…</p>'}</div>`;
   m.querySelectorAll('.pl').forEach(b=>b.onclick=()=>{const pp=playlists.find(x=>x.id===b.dataset.id);if(pp?.needsAuth){ask('Reconnect Spotify?','Side A needs one more permission from Spotify to read your Liked Songs. Your progress stays.','Reconnect',login);return}openId=b.dataset.id;LS.set('lastOpen',openId);render();scrollTo(0,0)});
   $('#ref').onclick=async()=>{busy=true;$('#ref').textContent='Refreshing…';try{await loadLists()}catch(e){toast(e.message)}busy=false;render()};
-  if(!playlists.length&&!busy){busy=true;try{await loadLists()}catch(e){toast(e.message)}busy=false;if(playlists.length)render();else $('#list').innerHTML='<p class="muted">No playlists found on this account.</p>'}
+  if(!playlists.length&&!busy){busy=true;try{await loadLists()}catch(e){toast(e.message)}busy=false;if(playlists.length)render();else if($('#list'))$('#list').innerHTML='<p class="muted">No playlists found on this account.</p>'}
 }
 
 async function renderPlaylist(m){
@@ -593,7 +600,7 @@ async function renderPlaylist(m){
     m.innerHTML=`<button class="ghost" id="back">← Library</button><h2 style="margin-top:16px">${esc(p.name)}</h2><p class="muted" id="sm">Reading songs…</p>`;
     $('#back').onclick=()=>setView('library');
     busy=true;
-    try{st=await syncPl(openId,false,n=>{const s=$('#sm');if(s)s.textContent=`Reading songs… ${n}`})}catch(e){busy=false;$('#sm').textContent='Could not read this playlist: '+e.message+(e.status===403?' Spotify may only share playlists you own or collaborate on.':'');return}
+    try{st=await syncPl(openId,false,n=>{const s=$('#sm');if(s)s.textContent=`Reading songs… ${n}`})}catch(e){busy=false;if(!$('#sm'))return;$('#sm').textContent='Could not read this playlist: '+e.message+(e.status===403?' Spotify may only share playlists you own or collaborate on.':'');return}
     busy=false;
     if(openId!==p.id)return;
   }
@@ -638,7 +645,7 @@ async function renderPlaylist(m){
   $('#openSp')&&($('#openSp').onclick=async e=>{
     if(!(tok.s||'').includes('playlist-modify-private'))return;
     e.preventDefault();const a=e.currentTarget;a.textContent='Opening…';
-    const id=openId;await syncPlace(id);const up=unheard(getPl(id)).slice(0,9900);
+    const id=openId;await syncPlace(id);const up=unheard(getPl(id)).slice(0,MAX_FILL);
     try{
       let mid=fillMatches(id,up,true);
       if(!mid){mid=await fillMirror(id,up);if(up.length>100){try{await fillRest(mid,up);recordFill(id,mid,up,true)}catch{LS.del('fill.'+id)}}else recordFill(id,mid,up,true)}
@@ -708,7 +715,7 @@ function renderHelp(m){
   $('#plain').onclick=()=>copy(REDIRECT);
   $('#so').onclick=()=>signOut(false);
   $('#cc').onclick=()=>ask('Change Client ID?','You will be signed out and asked for a new Client ID. Your progress stays.','Change',()=>{cfg={};LS.set('cfg',cfg);signOut(false)});
-  $('#rs').onclick=()=>ask('Reset all progress?','This clears every shuffle and every heard song on this device.','Reset',()=>{try{Object.keys(localStorage).filter(k=>k.startsWith('sideA.pl.')).forEach(k=>localStorage.removeItem(k))}catch{}render();toast('Progress cleared.')});
+  $('#rs').onclick=()=>ask('Reset all progress?','This clears every shuffle and every heard song on this device.','Reset',()=>{try{Object.keys(localStorage).filter(k=>(k.startsWith('sideA.pl.')||k.startsWith('sideA.fill.'))).forEach(k=>localStorage.removeItem(k))}catch{}for(const k of ['lastSeen','lastJump','noJump'])LS.del(k);render();toast('Progress cleared.')});
 }
 
 /* ---------- start ---------- */
