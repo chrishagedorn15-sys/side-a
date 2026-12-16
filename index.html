@@ -296,6 +296,14 @@ async function ensureMirror(id,name,fresh){
   map[id]=j.id;LS.set('mirror',map);return j.id;
 }
 async function tagged(step,fn){try{return await fn()}catch(e){e.step=e.step||step;throw e}}
+function fillMatches(id,up,topOnly){
+  const f=LS.get('fill.'+id,null),mid=LS.get('mirror',{})[id],st=getPl(id);
+  if(!f||!f.done||!mid||f.mid!==mid||!st)return null;
+  if(topOnly)return f.list.length===up.length&&f.list.every((u,i)=>u===up[i])?mid:null;
+  const rem=f.list.filter(u=>!st.heard[u]);
+  return rem.length===up.length&&rem.every((u,i)=>u===up[i])?mid:null;
+}
+const recordFill=(id,mid,list,done)=>LS.set('fill.'+id,{mid,list,done});
 async function fillMirror(id,up){
   const p=playlists.find(x=>x.id===id);const name=p?.name||'Playlist';
   let mid=await ensureMirror(id,name);
@@ -335,13 +343,13 @@ async function play(id){
     const q='?device_id='+encodeURIComponent(act.id);
     let body={uris:up},where='';
     let mid=null;
-    try{mid=await fillMirror(id,up);body={context_uri:'spotify:playlist:'+mid,offset:{position:0}};where=' from your Side A playlist'}catch(e){body={uris:up.slice(0,100)};LS.set('lastErr',{at:Date.now(),status:e.status||0,msg:e.message||'',step:e.step||''});where=' as a song list. Spotify refused the playlist step ('+(e.step?e.step+', ':'')+(e.status||'error')+': '+(e.message||'no message')+')'}
+    let fresh=false;try{mid=fillMatches(id,up);if(mid){body={context_uri:'spotify:playlist:'+mid,offset:{uri:up[0]}}}else{fresh=true;mid=await fillMirror(id,up);recordFill(id,mid,up,up.length<=100);body={context_uri:'spotify:playlist:'+mid,offset:{position:0}}}where=' from your Side A playlist'}catch(e){body={uris:up.slice(0,100)};LS.set('lastErr',{at:Date.now(),status:e.status||0,msg:e.message||'',step:e.step||''});where=' as a song list. Spotify refused the playlist step ('+(e.step?e.step+', ':'')+(e.status||'error')+': '+(e.message||'no message')+')'}
     try{await api('/me/player/shuffle'+q+'&state=false',{method:'PUT'})}catch{}
     await api('/me/player/play'+q,{method:'PUT',body:JSON.stringify(body)});
     try{await api('/me/player/shuffle'+q+'&state=false',{method:'PUT'})}catch{}
     LS.set('active',{id,at:Date.now()-5000});LS.set('lastOpen',id);
     toast('Playing on '+act.name+where+'. Songs get marked heard as you listen.');
-    if(mid&&up.length>100){try{await fillRest(mid,up);toast('All '+up.length+' songs are in your Side A playlist.')}catch{toast('Spotify stopped part way through loading the playlist. Tap Play in order again to finish.')}}
+    if(mid&&fresh&&up.length>100){try{await fillRest(mid,up);recordFill(id,mid,up,true);toast('All '+up.length+' songs are in your Side A playlist.')}catch{LS.del('fill.'+id);toast('Spotify stopped part way through loading the playlist. Tap Play in order again to finish.')}}
   }catch(e){
     if(e.status===403)toast('Spotify only lets apps start playback for Premium accounts. Use "Open in Spotify" instead.');
     else if(e.status===404)toast('No active Spotify device. Open Spotify, play anything for a second, then try again.');
@@ -427,12 +435,12 @@ async function newShuffle(id){
   if(!(tok.s||'').includes('playlist-modify-private')){toast('New shuffle ready. Reconnect Spotify from Play in order to rebuild your Side A playlist.');return}
   toast('New shuffle ready. Rebuilding your Side A playlist…');
   try{
-    const map=LS.get('mirror',{}),old=map[id];
+    LS.del('fill.'+id);const map=LS.get('mirror',{}),old=map[id];
     if(old){try{await api(`/playlists/${old}/followers`,{method:'DELETE'})}catch{}delete map[id];LS.set('mirror',map)}
     const up=unheard(getPl(id));
     if(wasPlaying){await play(id);return}
-    const mid=await fillMirror(id,up);
-    if(up.length>100)await fillRest(mid,up);
+    LS.del('fill.'+id);const mid=await fillMirror(id,up);
+    if(up.length>100)await fillRest(mid,up);recordFill(id,mid,up,true);
     toast('New shuffle ready, and your Side A playlist has been rebuilt.');
   }catch(e){toast('New shuffle is ready, but Spotify would not rebuild the playlist: '+e.message)}
 }
@@ -632,9 +640,9 @@ async function renderPlaylist(m){
     e.preventDefault();const a=e.currentTarget;a.textContent='Opening…';
     const id=openId;await syncPlace(id);const up=unheard(getPl(id)).slice(0,9900);
     try{
-      const mid=await fillMirror(id,up);
+      let mid=fillMatches(id,up,true);
+      if(!mid){mid=await fillMirror(id,up);if(up.length>100){try{await fillRest(mid,up);recordFill(id,mid,up,true)}catch{LS.del('fill.'+id)}}else recordFill(id,mid,up,true)}
       LS.set('active',{id,at:Date.now()-5000});LS.set('lastOpen',id);
-      if(up.length>100){try{await fillRest(mid,up)}catch{}}
       toast('Opening your Side A playlist. In Spotify, turn shuffle off and play from the top.');
       setTimeout(()=>{location.href='https://open.spotify.com/playlist/'+mid},600);
     }catch{location.href=a.href}
