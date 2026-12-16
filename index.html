@@ -493,7 +493,7 @@ async function prevSong(id){
 async function skipSong(id,nx){
   if(getPl(id)?.heard?.[nx]){try{if(isFromHere(id))await api('/me/player/next',{method:'POST'})}catch(e){playerErr(e)}setTimeout(pollNow,900);return}
   try{
-    if(isFromHere(id)&&nowPlaying.on){await api('/me/player/next',{method:'POST'})}
+    if(isFromHere(id)){await api('/me/player/next',{method:'POST'})} // moves Spotify on even when paused, which starts it playing
     markHeard(id,nx,true);
   }catch(e){playerErr(e)}
   setTimeout(pollNow,900);
