@@ -419,6 +419,23 @@ function undoJump(){
   LS.set('noJump',{id:lj.id,to:lj.to,at:Date.now()});LS.del('lastJump');render();toast('Undone. Those songs are back in your shuffle.');
 }
 function markHeard(id,u,on){const st=getPl(id);if(on)st.heard[u]=Date.now();else delete st.heard[u];savePl(id,st);render()}
+async function newShuffle(id){
+  const wasPlaying=nowPlaying.on&&isFromHere(id);
+  const st=getPl(id);st.order=shuffle([...st.order]);st.heard={};st.round=(st.round||1)+1;savePl(id,st);
+  LS.del('lastJump');const ls=LS.get('lastSeen',{});delete ls[id];LS.set('lastSeen',ls);
+  render();
+  if(!(tok.s||'').includes('playlist-modify-private')){toast('New shuffle ready. Reconnect Spotify from Play in order to rebuild your Side A playlist.');return}
+  toast('New shuffle ready. Rebuilding your Side A playlist…');
+  try{
+    const map=LS.get('mirror',{}),old=map[id];
+    if(old){try{await api(`/playlists/${old}/followers`,{method:'DELETE'})}catch{}delete map[id];LS.set('mirror',map)}
+    const up=unheard(getPl(id));
+    if(wasPlaying){await play(id);return}
+    const mid=await fillMirror(id,up);
+    if(up.length>100)await fillRest(mid,up);
+    toast('New shuffle ready, and your Side A playlist has been rebuilt.');
+  }catch(e){toast('New shuffle is ready, but Spotify would not rebuild the playlist: '+e.message)}
+}
 function startFresh(id){const st=getPl(id);st.order=shuffle([...st.order]);st.heard={};st.round=(st.round||1)+1;savePl(id,st);render();toast('New shuffle ready.')}
 
 /* ---------- views ---------- */
@@ -549,7 +566,7 @@ async function renderLibrary(m){
     return `<button class="pl" data-id="${esc(p.id)}">${p.img?`<img src="${esc(p.img)}" alt="" loading="lazy">`:p.liked?'<span class="ph" style="display:grid;place-items:center;background:linear-gradient(135deg,#5b2bb8,#ff6450)">'+HEART+'</span>':'<span class="ph"></span>'}<span style="flex:1"><b>${esc(p.name)}</b><span class="muted small">${esc(sub)}</span>${st?`<span class="bar"><i style="width:${pct}%"></i></span>`:''}</span><span class="go" aria-hidden="true">›</span></button>`;
   }).join('');
   m.innerHTML=`<div class="top"><h2 style="font-size:30px;margin:0">Your library</h2><button class="ghost" id="ref">Refresh</button></div>
-  <p class="muted small" style="margin:6px 0 0">Each list keeps one shuffle until you start fresh.</p>
+  <p class="muted small" style="margin:6px 0 0">Each list keeps one shuffle until you tap New shuffle.</p>
   <div id="list" class="lib">${rows||'<p class="muted">Loading your playlists…</p>'}</div>`;
   m.querySelectorAll('.pl').forEach(b=>b.onclick=()=>{const pp=playlists.find(x=>x.id===b.dataset.id);if(pp?.needsAuth){ask('Reconnect Spotify?','Side A needs one more permission from Spotify to read your Liked Songs. Your progress stays.','Reconnect',login);return}openId=b.dataset.id;LS.set('lastOpen',openId);render();scrollTo(0,0)});
   $('#ref').onclick=async()=>{busy=true;$('#ref').textContent='Refreshing…';try{await loadLists()}catch(e){toast(e.message)}busy=false;render()};
@@ -586,18 +603,17 @@ async function renderPlaylist(m){
     <h2>${esc(mt[0])}</h2><p class="art">${esc(mt[1])}</p>
     ${prog}
     <div class="ctl"><button class="rd" id="prv" aria-label="Previous">${IC.prev}</button><button class="rd big" id="pp" aria-label="${nowPlaying.on&&isFromHere(openId)?'Pause':'Play'}">${nowPlaying.on&&isFromHere(openId)?IC.pause:IC.play}</button><button class="rd" id="skp" aria-label="Skip">${IC.skip}</button></div>
-    <div class="row"><button id="play">▶&nbsp; Play in order</button><a class="btn" id="openSp" href="${trackLink(nx)}" target="_blank" rel="noopener">Open in Spotify</a><button class="ghost" id="mark">Mark heard</button><button class="ghost" id="chk">Check Spotify</button></div>
+    <div class="row"><button id="play">▶&nbsp; Play in order</button><a class="btn" id="openSp" href="${trackLink(nx)}" target="_blank" rel="noopener">Open in Spotify</a><button class="ghost" id="newsh">New shuffle</button><button class="ghost" id="chk">Check Spotify</button></div>
   </div></section>
   <div id="chkOut"></div>
   <div class="card"><h3>Coming up</h3>
   <ol class="up">${up.slice(1,21).map((u,i)=>li(u,heardN+i+2,`<button class="ghost" data-h="${esc(u)}">Heard</button>`)).join('')||'<li class="muted">That was the last one.</li>'}</ol></div>`
-  :`<section class="deck">${rec}<div><div class="k">${esc(p.name)} · round ${st.round||1} complete</div><h2>Every song, heard.</h2><p class="art">Flip the record for a fresh shuffle.</p>${prog}<button id="fresh2">Start fresh</button></div></section>`}
+  :`<section class="deck">${rec}<div><div class="k">${esc(p.name)} · round ${st.round||1} complete</div><h2>Every song, heard.</h2><p class="art">Flip the record for a fresh shuffle.</p>${prog}<button id="fresh2">New shuffle</button></div></section>`}
   ${heardList.length?`<details class="card"><summary>Heard this round (${heardList.length})</summary><ol class="up">${heardList.map((u,i)=>li(u,'✓',`<button class="ghost" data-u="${esc(u)}">Undo</button>`)).join('')}</ol></details>`:''}
-  <div class="row" style="margin-top:18px"><button class="ghost" id="sync">Check for new songs</button><button class="ghost" id="fresh">Start fresh</button></div>
+  <div class="row" style="margin-top:18px"><button class="ghost" id="sync">Check for new songs</button></div>
   <p class="muted small">Songs you finish in Spotify are marked heard automatically, whether you started them here or from this playlist in Spotify. New songs added to the playlist slot into the unheard part of the shuffle.</p>`;
   $('#back').onclick=()=>setView('library');
   $('#play')&&($('#play').onclick=()=>play(openId));
-  $('#mark')&&($('#mark').onclick=()=>markHeard(openId,nx,true));
   $('#chk')&&($('#chk').onclick=()=>checkSpotify(openId));
   $('#undoJ')&&($('#undoJ').onclick=undoJump);
   $('#pp')&&($('#pp').onclick=()=>togglePlay(openId));
@@ -619,8 +635,8 @@ async function renderPlaylist(m){
   if(nx&&!(mt&&mt[4]))fetchArt(openId,nx);
   refreshSnap(openId);
   pollNow();
-  const fr=()=>ask('Start fresh?','This makes a brand-new shuffle and clears what you have heard in this playlist.','Start fresh',()=>startFresh(openId));
-  $('#fresh').onclick=fr;$('#fresh2')&&($('#fresh2').onclick=()=>startFresh(openId));
+  const ns=()=>ask('Make a new shuffle?','This reshuffles the whole playlist, clears what you have heard this round, and replaces your Side A playlist in Spotify with the new order.','New shuffle',()=>newShuffle(openId));
+  $('#newsh')&&($('#newsh').onclick=ns);$('#fresh2')&&($('#fresh2').onclick=()=>newShuffle(openId));
   $('#sync').onclick=async()=>{$('#sync').textContent='Checking…';busy=true;try{await loadLists();await syncPl(openId,true);toast('Up to date.')}catch(e){toast(e.message)}busy=false;render()};
   m.querySelectorAll('[data-h]').forEach(b=>b.onclick=()=>markHeard(openId,b.dataset.h,true));
   m.querySelectorAll('[data-u]').forEach(b=>b.onclick=()=>markHeard(openId,b.dataset.u,false));
@@ -661,7 +677,7 @@ function renderHelp(m){
   <li>Each playlist gets one shuffled order that stays put.</li>
   <li><b>Play in order</b> fills a private playlist in your Spotify called "Side A · <i>playlist name</i>" with all your unheard songs, in order, and plays it with Spotify's shuffle switched off. Tap it again any time to refill it from where you are. This part needs Premium.</li>
   <li>Songs you finish (about 30 seconds or more) get marked heard. If you jump ahead in the playlist, Side A picks up at the song you jumped to and marks the ones you skipped as heard, with an Undo button in case it was a mistake. Jumps are ignored while Spotify's own shuffle is on.</li>
-  <li>When every song is heard, start fresh for a new round.</li></ol></div>
+  <li>When every song is heard, or any time you want, tap <b>New shuffle</b> for a new round. It also replaces your Side A playlist in Spotify with the new order.</li></ol></div>
   <div class="card"><h3>Share Side A</h3>
   <p><b>Up to 5 friends: use your invite link.</b></p>
   <ol class="steps"><li>Open your app in the <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">Spotify dashboard</a>, go to <b>User Management</b>, and add each friend's name and the email address of their Spotify account.</li><li>Send them your invite link. It skips the setup and goes straight to Connect Spotify.</li></ol>
