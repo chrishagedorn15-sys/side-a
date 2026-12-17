@@ -517,7 +517,9 @@ async function pollNow(){
     if(nowPlaying.uri&&isFromHere(openId)){const ls=LS.get('lastSeen',{});ls[openId]={u:nowPlaying.uri,at:Date.now()};LS.set('lastSeen',ls)}
     if(sg&&nowPlaying.uri&&nowPlaying.uri!==sg.dataset.u&&isFromHere(openId)&&!busy){const st1=getPl(openId);if(st1?.meta?.[nowPlaying.uri]&&(st1.heard[nowPlaying.uri]||unheard(st1)[0]===nowPlaying.uri)){render();return}}
     if(sg){const on=nowPlaying.on&&nowPlaying.uri===sg.dataset.u;sg.classList.toggle('on',on);const t=document.querySelector('.npt');if(t)t.textContent=on?'Now playing':(nowPlaying.uri===sg.dataset.u?'Paused':'Up next');document.querySelector('.np')?.classList.toggle('on',on);
-      if(!on&&nowPlaying.on&&nowPlaying.uri){
+      // Spotify is on a different song than the card. Follow it whether it is playing or paused,
+      // so coming back to a paused Spotify after a break still shows the song it will resume.
+      if(nowPlaying.uri&&nowPlaying.uri!==sg.dataset.u&&(nowPlaying.on||isFromHere(openId))){
         refreshSnap(openId);
         const st=getPl(openId);
         if(st?.meta?.[nowPlaying.uri]){
