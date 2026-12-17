@@ -393,6 +393,7 @@ async function catchUp(){
   if(!tok)return;
   const last=LS.get('lastCheck',Date.now()-3600e3);
   let j;try{j=await api('/me/player/recently-played?limit=50&after='+last)}catch{return}
+  markSynced();
   const items=(j?.items||[]).slice().reverse();
   if(!items.length)return;
   const act=LS.get('active',null);
@@ -454,6 +455,13 @@ async function newShuffle(id){
 }
 
 /* ---------- views ---------- */
+const markSynced=()=>{LS.set('lastSync',Date.now());const sv=document.querySelector('.saved');if(sv)sv.textContent=placeTxt()};
+let locked=false; // true once the browser agrees never to clear Side A's storage
+function placeTxt(){
+  const at=LS.get('lastSync',0),m=Math.floor((Date.now()-at)/60000);
+  const ago=!at?'not synced with Spotify yet':m<1?'synced with Spotify just now':m<60?`synced with Spotify ${m} min ago`:m<1440?`synced with Spotify ${Math.floor(m/60)} h ago`:`synced with Spotify ${Math.floor(m/1440)} d ago`;
+  return (locked?'🔒 ':'')+'Place saved'+(locked?' and locked in':'')+' · '+ago;
+}
 let nowPlaying={uri:'',on:false},npT=0,lastCU=0;const snapAt={};
 async function refreshSnap(id,force){
   if(!force&&Date.now()-(snapAt[id]||0)<30000)return;snapAt[id]=Date.now();
@@ -503,7 +511,7 @@ async function pollNow(){
   clearTimeout(npT);const g=++npGen;
   if(!tok||view!=='library'||!openId)return;
   if(document.visibilityState==='visible'){
-    try{const j=await api('/me/player?market=from_token');if(g!==npGen)return;const it=j?.item;nowPlaying={uri:(it&&resolveUri(getPl(openId),it))||it?.uri||'',name:it?.name||'',ctx:j?.context?.uri||'',shuf:!!j?.shuffle_state,prog:j?.progress_ms||0,at:Date.now(),on:!!j?.is_playing}}catch{}
+    try{const j=await api('/me/player?market=from_token');if(g!==npGen)return;markSynced();const it=j?.item;nowPlaying={uri:(it&&resolveUri(getPl(openId),it))||it?.uri||'',name:it?.name||'',ctx:j?.context?.uri||'',shuf:!!j?.shuffle_state,prog:j?.progress_ms||0,at:Date.now(),on:!!j?.is_playing}}catch{}
     const sg=document.querySelector('.stage');
     setPP(nowPlaying.on&&isFromHere(openId));
     if(nowPlaying.uri&&isFromHere(openId)){const ls=LS.get('lastSeen',{});ls[openId]={u:nowPlaying.uri,at:Date.now()};LS.set('lastSeen',ls)}
@@ -617,7 +625,7 @@ async function renderPlaylist(m){
   const rec=`<div class="rec" aria-hidden="true"><div class="disc"><div class="lbl">${label}</div></div></div>`;
   const art=mt&&mt[4]?`<img src="${esc(mt[4])}" alt="">`:label;
   const stage=nx?`<div class="stage${nowPlaying.uri===nx&&nowPlaying.on?' on':''}" data-u="${esc(nx)}" aria-hidden="true"><div class="rec2"><div class="disc"><div class="lbl">${art}</div></div></div><div class="sleeve">${art}</div></div>`:'';
-  const prog=`<div class="bar"><i style="width:${pct}%"></i></div><div class="pk"><span>${heardN} heard</span><span>${up.length} to go</span></div>`;
+  const prog=`<div class="bar"><i style="width:${pct}%"></i></div><div class="pk"><span>${heardN} heard</span><span>${up.length} to go</span></div><p class="small saved" style="margin:-10px 0 16px;opacity:.75">${esc(placeTxt())}</p>`;
   m.innerHTML=`<div class="top"><button class="ghost" id="back">← Library</button><span class="chip">${bgSync[openId]?'Updating…':'Round '+(st.round||1)}</span></div>
   ${(()=>{const lj=LS.get('lastJump',null);return lj&&lj.id===openId&&Date.now()-lj.at<3600e3&&lj.uris.length?`<div class="card row" style="justify-content:space-between"><span class="small">Picked up at <b>${esc((st.meta[lj.to]||['that song'])[0])}</b> and marked the ${lj.uris.length} song${lj.uris.length>1?'s':''} you skipped as heard.</span><button class="ghost" id="undoJ">Undo</button></div>`:''})()}
   ${nx?`<section class="deck">${stage}<div>
@@ -725,6 +733,7 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 setInterval(()=>{if(document.visibilityState==='visible')catchUp()},30000);
 (async()=>{
   try{if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js')}catch{}
+  try{if(navigator.storage?.persist){locked=await navigator.storage.persisted()||await navigator.storage.persist()}}catch{}
   {const q=new URLSearchParams(location.search),c=q.get('cid');if(c&&/^[a-z0-9]{32}$/i.test(c)){if(cfg.clientId!==c){cfg={clientId:c};LS.set('cfg',cfg);tok=null;LS.del('tok')}history.replaceState(null,'',REDIRECT)}}
   await handleCallback();
   {const lo=LS.get('lastOpen',null);if(tok&&lo&&playlists.some(p=>p.id===lo&&!p.needsAuth))openId=lo}
