@@ -333,7 +333,8 @@ async function syncPlace(id){
   const seen=LS.get('lastSeen',{})[id];
   if(seen&&Date.now()-seen.at<7*864e5)jumpTo(id,seen.u);
 }
-async function play(id){
+// quiet: for Open in Spotify, which has its own fallback, so skip the error toasts. Returns true once Spotify is playing.
+async function play(id,quiet){
   await syncPlace(id);
   const st=getPl(id);const up=unheard(st).slice(0,MAX_FILL);render();
   if(!up.length)return;
@@ -341,7 +342,7 @@ async function play(id){
   try{
     const d=await api('/me/player/devices');
     const devs=d?.devices||[];
-    if(!devs.length){toast('Open Spotify on your phone first, then tap Play again.');return}
+    if(!devs.length){if(!quiet)toast('Open Spotify on your phone first, then tap Play again.');return false}
     const act=devs.find(x=>x.is_active)||devs[0];
     const q='?device_id='+encodeURIComponent(act.id);
     let body={uris:up},where='';
@@ -353,7 +354,9 @@ async function play(id){
     LS.set('active',{id,at:Date.now()-5000});LS.set('lastOpen',id);
     toast('Playing on '+act.name+where+'. Songs get marked heard as you listen.');
     if(mid&&fresh&&up.length>100){try{await fillRest(mid,up);recordFill(id,mid,up,true);toast('All '+up.length+' songs are in your Side A playlist.')}catch{LS.del('fill.'+id);toast('Spotify stopped part way through loading the playlist. Tap Play in order again to finish.')}}
+    return true;
   }catch(e){
+    if(quiet)return false;
     if(e.status===403)toast('Spotify only lets apps start playback for Premium accounts. Use "Open in Spotify" instead.');
     else if(e.status===404)toast('No active Spotify device. Open Spotify, play anything for a second, then try again.');
     else toast(e.message);
@@ -457,6 +460,17 @@ async function newShuffle(id){
 /* ---------- views ---------- */
 const markSynced=()=>{LS.set('lastSync',Date.now());const sv=document.querySelector('.saved');if(sv)sv.textContent=placeTxt()};
 let locked=false; // true once the browser agrees never to clear Side A's storage
+// Why Spotify isn't on the card's song, when Side A can't follow it there. Empty when all is well.
+function driftTxt(id,card){
+  const st=getPl(id);if(!st||!nowPlaying.uri||nowPlaying.uri===card)return '';
+  const here=isFromHere(id),inList=!!st.meta[nowPlaying.uri];
+  if(here&&inList&&!nowPlaying.shuf)return '';
+  const name='"'+(nowPlaying.name||'another song')+'"',fix=' Tap Play in order to go back to your place.';
+  if(here&&nowPlaying.shuf)return `Spotify's shuffle is on, so it's playing ${name} out of order.`+fix;
+  if(here)return `Spotify is on ${name}, which isn't in this playlist. Spotify's Autoplay or Smart Shuffle probably added it.`+fix;
+  return `Spotify is ${nowPlaying.on?'playing':'paused on'} ${name} from somewhere else.`+fix;
+}
+const driftHTML=t=>`<p class="small drift" style="margin:-8px 0 16px;font-weight:700${t?'':';display:none'}">⚠ ${esc(t)}</p>`;
 function placeTxt(){
   const at=LS.get('lastSync',0),m=Math.floor((Date.now()-at)/60000);
   const ago=!at?'not synced with Spotify yet':m<1?'synced with Spotify just now':m<60?`synced with Spotify ${m} min ago`:m<1440?`synced with Spotify ${Math.floor(m/60)} h ago`:`synced with Spotify ${Math.floor(m/1440)} d ago`;
@@ -516,6 +530,7 @@ async function pollNow(){
     setPP(nowPlaying.on&&isFromHere(openId));
     if(nowPlaying.uri&&isFromHere(openId)){const ls=LS.get('lastSeen',{});ls[openId]={u:nowPlaying.uri,at:Date.now()};LS.set('lastSeen',ls)}
     if(sg&&nowPlaying.uri&&nowPlaying.uri!==sg.dataset.u&&isFromHere(openId)&&!busy){const st1=getPl(openId);if(st1?.meta?.[nowPlaying.uri]&&(st1.heard[nowPlaying.uri]||unheard(st1)[0]===nowPlaying.uri)){render();return}}
+    {const d=document.querySelector('.drift');if(d&&sg){const t=driftTxt(openId,sg.dataset.u);d.style.display=t?'':'none';d.textContent='⚠ '+t}}
     if(sg){const on=nowPlaying.on&&nowPlaying.uri===sg.dataset.u;sg.classList.toggle('on',on);const t=document.querySelector('.npt');if(t)t.textContent=on?'Now playing':(nowPlaying.uri===sg.dataset.u?'Paused':'Up next');document.querySelector('.np')?.classList.toggle('on',on);
       // Spotify is on a different song than the card. Follow it whether it is playing or paused,
       // so coming back to a paused Spotify after a break still shows the song it will resume.
@@ -627,7 +642,7 @@ async function renderPlaylist(m){
   const rec=`<div class="rec" aria-hidden="true"><div class="disc"><div class="lbl">${label}</div></div></div>`;
   const art=mt&&mt[4]?`<img src="${esc(mt[4])}" alt="">`:label;
   const stage=nx?`<div class="stage${nowPlaying.uri===nx&&nowPlaying.on?' on':''}" data-u="${esc(nx)}" aria-hidden="true"><div class="rec2"><div class="disc"><div class="lbl">${art}</div></div></div><div class="sleeve">${art}</div></div>`:'';
-  const prog=`<div class="bar"><i style="width:${pct}%"></i></div><div class="pk"><span>${heardN} heard</span><span>${up.length} to go</span></div><p class="small saved" style="margin:-10px 0 16px;opacity:.75">${esc(placeTxt())}</p>`;
+  const prog=`<div class="bar"><i style="width:${pct}%"></i></div><div class="pk"><span>${heardN} heard</span><span>${up.length} to go</span></div><p class="small saved" style="margin:-10px 0 16px;opacity:.75">${esc(placeTxt())}</p>`+(nx?driftHTML(driftTxt(openId,nx)):'');
   m.innerHTML=`<div class="top"><button class="ghost" id="back">← Library</button><span class="chip">${bgSync[openId]?'Updating…':'Round '+(st.round||1)}</span></div>
   ${(()=>{const lj=LS.get('lastJump',null);return lj&&lj.id===openId&&Date.now()-lj.at<3600e3&&lj.uris.length?`<div class="card row" style="justify-content:space-between"><span class="small">Picked up at <b>${esc((st.meta[lj.to]||['that song'])[0])}</b> and marked the ${lj.uris.length} song${lj.uris.length>1?'s':''} you skipped as heard.</span><button class="ghost" id="undoJ">Undo</button></div>`:''})()}
   ${nx?`<section class="deck">${stage}<div>
@@ -659,9 +674,10 @@ async function renderPlaylist(m){
     try{
       let mid=fillMatches(id,up,true);
       if(!mid){mid=await fillMirror(id,up);if(up.length>100){try{await fillRest(mid,up);recordFill(id,mid,up,true)}catch{LS.del('fill.'+id)}}else recordFill(id,mid,up,true)}
-      LS.set('active',{id,at:Date.now()-5000});LS.set('lastOpen',id);
-      toast('Opening your Side A playlist. In Spotify, turn shuffle off and play from the top.');
-      setTimeout(()=>{location.href='https://open.spotify.com/playlist/'+mid},600);
+      // Start your next song in Spotify first, so Spotify opens on it. If Spotify isn't running yet, just open the playlist.
+      if(await play(id,true))toast('Back to your place. Opening Spotify…');
+      else{LS.set('active',{id,at:Date.now()-5000});LS.set('lastOpen',id);toast('Opening your Side A playlist. In Spotify, turn shuffle off and play from the top.')}
+      setTimeout(()=>{location.href='https://open.spotify.com/playlist/'+(LS.get('mirror',{})[id]||mid)},600);
     }catch{location.href=a.href}
     finally{setTimeout(()=>{a.textContent='Open in Spotify'},3000)}
   });
