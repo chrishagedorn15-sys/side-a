@@ -333,7 +333,8 @@ async function syncPlace(id){
   const seen=LS.get('lastSeen',{})[id];
   if(seen&&Date.now()-seen.at<7*864e5)jumpTo(id,seen.u);
 }
-async function play(id){
+// quiet: for Open in Spotify, which has its own fallback, so skip the error toasts. Returns true once Spotify is playing.
+async function play(id,quiet){
   await syncPlace(id);
   const st=getPl(id);const up=unheard(st).slice(0,MAX_FILL);render();
   if(!up.length)return;
@@ -341,7 +342,7 @@ async function play(id){
   try{
     const d=await api('/me/player/devices');
     const devs=d?.devices||[];
-    if(!devs.length){toast('Open Spotify on your phone first, then tap Play again.');return}
+    if(!devs.length){if(!quiet)toast('Open Spotify on your phone first, then tap Play again.');return false}
     const act=devs.find(x=>x.is_active)||devs[0];
     const q='?device_id='+encodeURIComponent(act.id);
     let body={uris:up},where='';
@@ -353,7 +354,9 @@ async function play(id){
     LS.set('active',{id,at:Date.now()-5000});LS.set('lastOpen',id);
     toast('Playing on '+act.name+where+'. Songs get marked heard as you listen.');
     if(mid&&fresh&&up.length>100){try{await fillRest(mid,up);recordFill(id,mid,up,true);toast('All '+up.length+' songs are in your Side A playlist.')}catch{LS.del('fill.'+id);toast('Spotify stopped part way through loading the playlist. Tap Play in order again to finish.')}}
+    return true;
   }catch(e){
+    if(quiet)return false;
     if(e.status===403)toast('Spotify only lets apps start playback for Premium accounts. Use "Open in Spotify" instead.');
     else if(e.status===404)toast('No active Spotify device. Open Spotify, play anything for a second, then try again.');
     else toast(e.message);
@@ -671,9 +674,10 @@ async function renderPlaylist(m){
     try{
       let mid=fillMatches(id,up,true);
       if(!mid){mid=await fillMirror(id,up);if(up.length>100){try{await fillRest(mid,up);recordFill(id,mid,up,true)}catch{LS.del('fill.'+id)}}else recordFill(id,mid,up,true)}
-      LS.set('active',{id,at:Date.now()-5000});LS.set('lastOpen',id);
-      toast('Opening your Side A playlist. In Spotify, turn shuffle off and play from the top.');
-      setTimeout(()=>{location.href='https://open.spotify.com/playlist/'+mid},600);
+      // Start your next song in Spotify first, so Spotify opens on it. If Spotify isn't running yet, just open the playlist.
+      if(await play(id,true))toast('Back to your place. Opening Spotify…');
+      else{LS.set('active',{id,at:Date.now()-5000});LS.set('lastOpen',id);toast('Opening your Side A playlist. In Spotify, turn shuffle off and play from the top.')}
+      setTimeout(()=>{location.href='https://open.spotify.com/playlist/'+(LS.get('mirror',{})[id]||mid)},600);
     }catch{location.href=a.href}
     finally{setTimeout(()=>{a.textContent='Open in Spotify'},3000)}
   });
