@@ -717,6 +717,21 @@ function renderDups(m){
   <p class="muted small">Side A counts each song once in the shuffle, so repeats never play twice in a round. To remove them, edit the playlist in Spotify.</p>`;
   $('#all')&&($('#all').onclick=e=>syncAll(e.target));
 }
+async function saveSongList(btn){
+  const label=btn.textContent;btn.disabled=true;btn.textContent='Reading songs…';
+  try{
+    let st=getPl('liked'),fresh=true;
+    try{st=await syncPl('liked',false,n=>btn.textContent=`Reading ${n} songs…`)}catch(e){if(!st)throw e;fresh=false}
+    const clean=x=>String(x||'').replace(/\s+/g,' ').trim();
+    const rows=Object.entries(st.meta).map(([u,t])=>[clean(t[0]),clean(t[1]),trackLink(u)].join('\t'));
+    if(!rows.length){toast('Liked Songs is empty.');return}
+    const url=URL.createObjectURL(new Blob([rows.join('\n')+'\n'],{type:'text/plain'}));
+    const a=document.createElement('a');a.href=url;a.download='side-a-liked-songs.txt';document.body.append(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+    toast(`Saved ${rows.length} songs to side-a-liked-songs.txt in your downloads.${fresh?'':' Spotify could not be reached, so this is the last copy Side A had.'}`);
+  }catch{toast('Could not read Liked Songs. Connect Spotify again and retry.')}
+  finally{btn.disabled=false;btn.textContent=label}
+}
 function renderHelp(m){
   m.innerHTML=`<h2>Help &amp; home screen</h2>
   <div class="card"><h3>Put Side A on your home screen</h3>
@@ -734,11 +749,14 @@ function renderHelp(m){
   <p class="muted small">Friends need Spotify Premium for Play in order. Anyone you haven't added in User Management will get an error when they connect.</p>
   <p style="margin-top:16px"><b>More than 5 people:</b> send them the plain address instead. They make their own free Spotify app from the first screen and use their own Client ID, so your limit doesn't apply.</p>
   <div class="row"><button class="ghost" id="plain">Copy plain address</button></div></div>
+  <div class="card"><h3>Save your song list</h3><p class="muted small">Saves a text file with the title, artist and Spotify link of every song in Liked Songs.</p>
+  <div class="row"><button class="ghost" id="sl">Save song list</button></div></div>
   <div class="card"><h3>Account</h3><p class="muted">${me?'Signed in as '+esc(me.name):'Signed in'} · Client ID ending ${esc((cfg.clientId||'').slice(-4))}</p>
   <div class="row"><button class="ghost" id="so">Sign out</button><button class="ghost" id="cc">Change Client ID</button><button class="ghost" id="rs">Reset all progress</button></div>
   <p class="muted small">Progress is saved on this device only.</p>${(()=>{const e=LS.get('lastErr',null);return e?`<p class="small" style="margin-top:10px"><b>Last playlist problem:</b> ${esc(e.step||'playlist')} failed with ${esc(e.status)}: ${esc(e.msg)} <span class="muted">(${esc(new Date(e.at).toLocaleString())})</span></p>`:''})()}</div>`;
   $('#inv').onclick=()=>copy(REDIRECT+'?cid='+encodeURIComponent(cfg.clientId||''));
   $('#plain').onclick=()=>copy(REDIRECT);
+  $('#sl').onclick=e=>saveSongList(e.target);
   $('#so').onclick=()=>signOut(false);
   $('#cc').onclick=()=>ask('Change Client ID?','You will be signed out and asked for a new Client ID. Your progress stays.','Change',()=>{cfg={};LS.set('cfg',cfg);signOut(false)});
   $('#rs').onclick=()=>ask('Reset all progress?','This clears every shuffle and every heard song on this device.','Reset',()=>{try{Object.keys(localStorage).filter(k=>(k.startsWith('sideA.pl.')||k.startsWith('sideA.fill.'))).forEach(k=>localStorage.removeItem(k))}catch{}for(const k of ['lastSeen','lastJump','noJump'])LS.del(k);render();toast('Progress cleared.')});
